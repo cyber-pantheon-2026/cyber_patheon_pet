@@ -34,6 +34,69 @@ body {
   gap: 10px;
 }
 
+/* 0. 頂部 Setting 列 (Top Settings Bar) */
+.top-settings-bar {
+  background: rgba(24, 19, 38, 0.88);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(0, 242, 254, 0.28);
+  border-radius: 10px;
+  padding: 6px 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3);
+}
+
+.settings-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--gemini-cyan);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.settings-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lang-pills {
+  display: flex;
+  background: rgba(14, 11, 23, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.lang-pill {
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: var(--text-sub);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 3px 8px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.2s ease;
+}
+
+.lang-pill:hover {
+  color: #FFFFFF;
+  background: rgba(251, 114, 153, 0.18);
+}
+
+.lang-pill.active {
+  background: linear-gradient(135deg, var(--bili-pink), var(--gemini-purple));
+  color: #FFFFFF;
+  box-shadow: 0 0 8px rgba(251, 114, 153, 0.4);
+}
+
 /* 1. 狀態欄 (Top Status Bar) */
 .status-card {
   background: var(--gemini-card);

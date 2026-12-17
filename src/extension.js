@@ -151,6 +151,7 @@ class HajimiPetViewProvider {
             text: data.text || '',
             voice: data.voice || 'zh-TW-HsiaoChenNeural',
             character: data.character || 'hajimi',
+            lang: data.lang || 'zh-TW',
             use_llm: Boolean(data.useLlm)
           });
 
@@ -218,15 +219,14 @@ class HajimiPetViewProvider {
       dragon: loadSpriteDataUri('dragon')
     };
 
-    // 載入預先透過 Edge-TTS + FFmpeg 合成的真實貓娘喵叫與角色互動音效
+    // 載入預先透過 Edge-TTS + FFmpeg 合成的 中 / 英 / 日 三語角色互動音效 (改用 webview URI 保持 HTML 輕量秒開)
     const audioDir = path.join(mediaPath, 'audio');
     const petAudio = {};
     if (fs.existsSync(audioDir)) {
       for (const file of fs.readdirSync(audioDir)) {
         if (file.endsWith('.mp3')) {
           const key = file.replace(/\.mp3$/, '');
-          const b64 = fs.readFileSync(path.join(audioDir, file)).toString('base64');
-          petAudio[key] = `data:audio/mp3;base64,${b64}`;
+          petAudio[key] = webview.asWebviewUri(vscode.Uri.joinPath(this._extensionUri, 'media', 'audio', file)).toString();
         }
       }
     }

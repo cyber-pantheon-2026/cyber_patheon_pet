@@ -9,7 +9,22 @@
 </head>
 <body>
 
-  <!-- 1. 狀態欄 (最上方 Top Status Bar) -->
+  <!-- 0. 頂部 Setting 列 (語言切換 中/英/日 + 快捷設定) -->
+  <nav class="top-settings-bar" aria-label="Settings">
+    <div class="settings-title">
+      <span>⚙️</span>
+      <span id="ui-settings-label">設定</span>
+    </div>
+    <div class="settings-controls">
+      <div class="lang-pills" role="group" aria-label="Language">
+        <button class="lang-pill active" data-lang="zh-TW">繁中</button>
+        <button class="lang-pill" data-lang="en">EN</button>
+        <button class="lang-pill" data-lang="ja">日本語</button>
+      </div>
+    </div>
+  </nav>
+
+  <!-- 1. 狀態欄 (Top Status Bar) -->
   <header class="status-card">
     <div class="status-header">
       <div class="pet-identity">
@@ -21,29 +36,29 @@
 
     <!-- 角色切換分頁 -->
     <div class="char-tabs">
-      <button class="char-tab active" data-char="hajimi">✨ 哈基米 (Gemini)</button>
-      <button class="char-tab" data-char="claude">☕ 小克 (Claude)</button>
-      <button class="char-tab" data-char="dragon">🐉 龍娘 (ChatGPT)</button>
+      <button class="char-tab active" data-char="hajimi" id="tab-hajimi">✨ 哈基米 (Gemini)</button>
+      <button class="char-tab" data-char="claude" id="tab-claude">☕ 小克 (Claude)</button>
+      <button class="char-tab" data-char="dragon" id="tab-dragon">🐉 龍娘 (ChatGPT)</button>
     </div>
 
     <!-- 狀態進度條 (心情、飽食、羈絆) -->
     <div class="meters-grid">
       <div class="meter-item">
-        <span class="meter-label">💖 心情</span>
+        <span class="meter-label" id="ui-label-mood">💖 心情</span>
         <div class="meter-track">
           <div id="meter-mood" class="meter-fill fill-mood" style="width: 100%;"></div>
         </div>
         <span id="val-mood" class="meter-val">100%</span>
       </div>
       <div class="meter-item">
-        <span class="meter-label">🐟 飽食</span>
+        <span class="meter-label" id="ui-label-food">🐟 飽食</span>
         <div class="meter-track">
           <div id="meter-food" class="meter-fill fill-food" style="width: 85%;"></div>
         </div>
         <span id="val-food" class="meter-val">85%</span>
       </div>
       <div class="meter-item">
-        <span class="meter-label">⭐ 羈絆</span>
+        <span class="meter-label" id="ui-label-affinity">⭐ 羈絆</span>
         <div class="meter-track">
           <div id="meter-affinity" class="meter-fill fill-affinity" style="width: 52%;"></div>
         </div>
@@ -92,9 +107,9 @@
         <span>💬</span> <span id="dialogue-speaker">哈基米 (Gemini)</span>
       </div>
       <div class="dialogue-controls">
-        <button id="btn-meow-now" class="btn-tool" title="叫一聲聽聽">🐱 喵一聲</button>
-        <button id="btn-mute" class="btn-tool" title="切換音效">🔊 聲音</button>
-        <button id="btn-random-chat" class="btn-tool" title="隨機閒聊">🎲 閒聊</button>
+        <button id="btn-meow-now" class="btn-tool" title="Meow">🐱 喵一聲</button>
+        <button id="btn-mute" class="btn-tool" title="Audio">🔊 聲音</button>
+        <button id="btn-random-chat" class="btn-tool" title="Chat">🎲 閒聊</button>
       </div>
     </div>
 
@@ -105,9 +120,9 @@
 
     <!-- 快捷互動標籤 -->
     <div class="extra-chips">
-      <span class="chip-tag" data-action="fortune">🔮 測今日運勢</span>
-      <span class="chip-tag" data-action="joke">😆 講冷笑話</span>
-      <span class="chip-tag" data-action="cheer">💖 求誇誇打氣</span>
+      <span class="chip-tag" data-action="fortune" id="chip-fortune">🔮 測今日運勢</span>
+      <span class="chip-tag" data-action="joke" id="chip-joke">😆 講冷笑話</span>
+      <span class="chip-tag" data-action="cheer" id="chip-cheer">💖 求誇誇打氣</span>
     </div>
 
     <!-- 對話輸入列 -->
@@ -121,39 +136,53 @@
   <section class="prompt-reader-card">
     <div class="prompt-card-header">
       <div class="prompt-card-title">
-        <span>🎙️</span> <span>Prompt 回覆語音播報</span>
+        <span>🎙️</span> <span id="ui-prompt-title">Prompt 回覆語音播報</span>
       </div>
-      <label class="toggle-switch" title="開啟後，當 AI 回覆完成時自動以角色聲線念出內容">
+      <label class="toggle-switch" title="Auto-read latest Prompt replies">
         <input type="checkbox" id="toggle-auto-read" checked>
         <span class="toggle-slider"></span>
-        <span class="toggle-label">自動念</span>
+        <span class="toggle-label" id="ui-auto-read-label">自動念</span>
       </label>
     </div>
 
-    <!-- 語音選擇 (與聲線獨立) & 當前角色專屬聲線展示 -->
+    <!-- 語音選擇 (中 / 英 / 日，與聲線獨立) & 當前角色專屬聲線展示 -->
     <div class="voice-config-grid">
       <div class="voice-row">
-        <label for="select-voice" class="voice-label">🗣️ 選擇語音</label>
+        <label for="select-voice" class="voice-label" id="ui-voice-label">🗣️ 選擇語音</label>
         <select id="select-voice" class="voice-select">
-          <option value="zh-TW-HsiaoChenNeural" selected>🇹🇼 台灣曉臻 (甜美自然)</option>
-          <option value="zh-TW-HsiaoYuNeural">🇹🇼 台灣曉雨 (溫雅知性)</option>
-          <option value="zh-CN-XiaoyiNeural">🌸 動漫曉伊 (活潑少女)</option>
-          <option value="zh-CN-XiaoxiaoNeural">💫 柔美曉曉 (百變御姐)</option>
-          <option value="zh-HK-HiuGaaiNeural">🇭🇰 香港曉佳 (溫婉動聽)</option>
+          <optgroup label="🇹🇼 / 🇨🇳 中文語音">
+            <option value="zh-TW-HsiaoChenNeural" selected>🇹🇼 台灣曉臻 (甜美自然)</option>
+            <option value="zh-TW-HsiaoYuNeural">🇹🇼 台灣曉雨 (溫雅知性)</option>
+            <option value="zh-CN-XiaoyiNeural">🌸 動漫曉伊 (活潑少女)</option>
+            <option value="zh-CN-XiaoxiaoNeural">💫 柔美曉曉 (溫柔大姊姊)</option>
+            <option value="zh-HK-HiuGaaiNeural">🇭🇰 香港曉佳 (溫婉動聽)</option>
+          </optgroup>
+          <optgroup label="🇺🇸 / 🇬🇧 English Voices">
+            <option value="en-US-AnaNeural">🎀 US Ana (Cute Anime)</option>
+            <option value="en-US-AvaNeural">✨ US Ava (Bright &amp; Warm)</option>
+            <option value="en-US-EmmaNeural">☕ US Emma (Gentle &amp; Smooth)</option>
+            <option value="en-US-JennyNeural">💬 US Jenny (Natural)</option>
+            <option value="en-GB-HollieNeural">🇬🇧 UK Hollie (British)</option>
+          </optgroup>
+          <optgroup label="🇯🇵 日本語音声">
+            <option value="ja-JP-NanamiNeural">🇯🇵 日本語 七海 (Nanami)</option>
+            <option value="en-US-AvaMultilingualNeural">🌐 Ava Multilingual (JP/EN/ZH)</option>
+            <option value="en-US-EmmaMultilingualNeural">🌐 Emma Multilingual (JP/EN/ZH)</option>
+          </optgroup>
         </select>
       </div>
 
       <div class="voice-row">
-        <span class="voice-label">🎚️ 角色聲線</span>
+        <span class="voice-label" id="ui-timbre-label">🎚️ 角色聲線</span>
         <div id="timbre-badge" class="timbre-badge">
-          🐱 元氣貓娘聲線 (FFmpeg 高音甜美濾波)
+          🐱 元氣貓娘聲線 (FFmpeg +16% 清亮甜美)
         </div>
       </div>
 
       <div class="voice-row llm-row">
-        <label class="llm-check-label" title="使用本地 Ollama (127.0.0.1:11434) 將長篇回覆改寫為角色口吻摘要，未啟動時自動使用智慧摘要">
+        <label class="llm-check-label" title="Use local Ollama (127.0.0.1:11434) + FFmpeg voice timbre">
           <input type="checkbox" id="check-use-llm" checked>
-          <span>🧠 啟用 Local LLM 口吻潤飾 + FFmpeg 串接</span>
+          <span id="ui-llm-label">🧠 啟用 Local LLM 口吻潤飾 + FFmpeg 串接</span>
         </label>
         <span id="tts-status-pill" class="tts-status-pill">待機中</span>
       </div>
@@ -164,13 +193,13 @@
 
     <div class="prompt-card-actions">
       <button id="btn-read-prompt" class="btn-prompt-primary">
-        <span>▶️</span> 讓她念出來
+        <span>▶️</span> <span id="ui-btn-read">讓她念出來</span>
       </button>
       <button id="btn-stop-prompt" class="btn-prompt-secondary">
-        <span>⏹️</span> 停止
+        <span>⏹️</span> <span id="ui-btn-stop">停止</span>
       </button>
-      <button id="btn-fetch-latest" class="btn-prompt-secondary" title="手動抓取當前對話最新的 AI 回覆">
-        <span>🔄</span> 抓最新回覆
+      <button id="btn-fetch-latest" class="btn-prompt-secondary" title="Fetch latest AI reply">
+        <span>🔄</span> <span id="ui-btn-fetch">抓最新回覆</span>
       </button>
     </div>
 

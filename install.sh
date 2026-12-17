@@ -22,8 +22,9 @@ echo "✅ 已安裝全局對話人設 Plugin 至: $PLUGIN_DIR"
 for EXT_ROOT in "$HOME/.antigravity-ide/extensions" "$HOME/.vscode/extensions"; do
   if [ -d "$(dirname "$EXT_ROOT")" ]; then
     mkdir -p "$EXT_ROOT"
-    TARGET_EXT="$EXT_ROOT/cyber-pantheon-2026.cyber-pantheon-pet-1.2.0"
+    TARGET_EXT="$EXT_ROOT/cyber-pantheon-2026.cyber-pantheon-pet-1.3.0"
     rm -rf "$TARGET_EXT" \
+      "$EXT_ROOT/cyber-pantheon-2026.cyber-pantheon-pet-1.2.0" \
       "$EXT_ROOT/Elly2018.bilibili-hajimi-pet-1.1.0" \
       "$EXT_ROOT/bilibili-hajimi.bilibili-hajimi-pet-1.0.0"
     cp -r "$REPO_DIR" "$TARGET_EXT"
