@@ -5,7 +5,8 @@ const path = require('path');
 const { execFile } = require('child_process');
 
 /**
- * Bilibili AI 娘化桌寵 - VS Code / Antigravity Extension Host (全繁體中文版)
+ * Cyber Pantheon Pet (賽博萬神殿 AI 娘化桌寵) - VS Code / Antigravity Extension Host
+ * Repo: https://github.com/cyber-pantheon-2026/cyber_patheon_pet
  * 功能：
  * 1. 提供 SidePanel Webview 桌寵互動介面（內嵌去背立繪與真實貓叫語音，確保 100% 載入）。
  * 2. 串接 Local LLM (Ollama) + Edge-TTS + FFmpeg 聲線濾波器 (src/voice_engine.py)。
@@ -230,6 +231,7 @@ class HajimiPetViewProvider {
       }
     }
 
+    html = html.replace(/__CSP_SOURCE__/g, webview.cspSource);
     html = html.replace('href="pet.css"', `href="${cssUri}"`);
     html = html.replace('src="pet.js"', `src="${jsUri}"`);
     html = html.replace('src="hajimi.png"', `src="${petAssets.hajimi}"`);

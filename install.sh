@@ -3,7 +3,7 @@ set -e
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-echo "🐱 開始安裝 Bilibili 哈基米 (Gemini) / 小克 / 龍娘 娘化桌寵擴充功能..."
+echo "🐱 開始安裝 Cyber Pantheon Pet (賽博萬神殿 AI 娘化桌寵 — 哈基米 / 小克 / 龍娘)..."
 
 # 1. 安裝 Python 語音合成依賴 (edge-tts)
 if command -v pip >/dev/null 2>&1; then
@@ -22,8 +22,10 @@ echo "✅ 已安裝全局對話人設 Plugin 至: $PLUGIN_DIR"
 for EXT_ROOT in "$HOME/.antigravity-ide/extensions" "$HOME/.vscode/extensions"; do
   if [ -d "$(dirname "$EXT_ROOT")" ]; then
     mkdir -p "$EXT_ROOT"
-    TARGET_EXT="$EXT_ROOT/Elly2018.bilibili-hajimi-pet-1.1.0"
-    rm -rf "$TARGET_EXT" "$EXT_ROOT/bilibili-hajimi.bilibili-hajimi-pet-1.0.0"
+    TARGET_EXT="$EXT_ROOT/cyber-pantheon-2026.cyber-pantheon-pet-1.2.0"
+    rm -rf "$TARGET_EXT" \
+      "$EXT_ROOT/Elly2018.bilibili-hajimi-pet-1.1.0" \
+      "$EXT_ROOT/bilibili-hajimi.bilibili-hajimi-pet-1.0.0"
     cp -r "$REPO_DIR" "$TARGET_EXT"
     rm -rf "$TARGET_EXT/.git"
     echo "✅ 已安裝桌寵 Extension 至: $TARGET_EXT"

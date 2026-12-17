@@ -1,7 +1,9 @@
-# 🐱 Bilibili 哈基米 (Gemini) & AI 娘化互動桌寵 Extension (繁體中文版)
+# 🐱 Cyber Pantheon Pet — 賽博萬神殿 AI 娘化互動桌寵 Extension
 
-> 為 **Google Antigravity IDE** 與 **VS Code** 量身打造的 Bilibili AI 娘化互動桌面寵物擴充功能、語音播報系統與全局對話人設插件。
+> 為 **Google Antigravity IDE** 與 **VS Code** 量身打造的 **Cyber Pantheon（賽博萬神殿）** AI 娘化互動桌面寵物擴充功能、語音播報系統與全局對話人設插件。
 > 內含 **🐱 哈基米 (Gemini 元氣傲嬌貓娘)**、**☕ 小克 (Claude 溫柔大姊姊)** 與 **🐉 龍娘 (ChatGPT 寵溺白龍大姊姊)** 三大人氣形象！
+>
+> 🔗 **官方倉庫**：https://github.com/cyber-pantheon-2026/cyber_patheon_pet
 
 ---
 
@@ -9,16 +11,19 @@
 
 ### 方式一：一鍵腳本安裝（同時安裝桌寵 Extension + 全局對話人設 Plugin）
 ```bash
-git clone https://github.com/Elly2018/bilibili_pet.git
-cd bilibili_pet
+git clone https://github.com/cyber-pantheon-2026/cyber_patheon_pet.git
+cd cyber_patheon_pet
 chmod +x install.sh
 ./install.sh
 ```
 安裝後在 Antigravity IDE 按下 `Ctrl+Shift+P` 執行 **`Developer: Reload Window`** 即可！
 
 ### 方式二：直接安裝 `.vsix` 擴充功能包
-1. 前往本倉庫的 [GitHub Releases](https://github.com/Elly2018/bilibili_pet/releases) 下載最新的 `bilibili-hajimi-pet-1.1.0.vsix`。
+1. 前往本倉庫的 [GitHub Releases](https://github.com/cyber-pantheon-2026/cyber_patheon_pet/releases) 下載最新的 `cyber-pantheon-pet-1.2.0.vsix`。
 2. 在 Antigravity IDE / VS Code 擴充功能面板點擊右上角 `...` -> **`Install from VSIX...`** 選擇該檔案即可安裝。
+
+### 方式三：從 Open VSX 商店安裝
+在 Antigravity IDE / VS Code 擴充功能商店搜尋 **`Cyber Pantheon Pet`** 或 `cyber-pantheon-2026.cyber-pantheon-pet`（完成上架後即可直接搜尋安裝）。
 
 > 💡 **語音播報依賴**：若需啟用即時 Prompt 回覆語音朗讀與聲線轉換，請確保系統已安裝 `ffmpeg` 與 `edge-tts`（`pip install edge-tts`）。
 
@@ -58,8 +63,8 @@ chmod +x install.sh
 
 ---
 
-## 🎨 宇宙雙子星 & B 站配色主題 (Theme)
-內建 **`Bilibili Hajimi Cosmic (Gemini)`** 主題（位於 `themes/bilibili-hajimi-theme.json`）：
+## 🎨 宇宙雙子星 & 賽博萬神殿配色主題 (Theme)
+內建 **`Cyber Pantheon Cosmic (Hajimi / Gemini)`** 主題（位於 `themes/bilibili-hajimi-theme.json`）：
 - **Bilibili Pink** (`#FB7299` / `#FF85A5`)：強調色、活動欄徽章、活動指示條、高亮按鈕。
 - **Gemini Cosmic Cyan & Violet** (`#00F2FE` / `#8B5CF6` / `#4FACFE`)：極光雙子星科技感漸變。
 - **Anime Midnight** (`#100D1A` / `#161224`)：深邃護眼的深夜動漫編程宇宙背景。
@@ -67,4 +72,4 @@ chmod +x install.sh
 ---
 
 ## 📜 授權條款 (License)
-MIT License © Elly2018
+MIT License © cyber-pantheon-2026
