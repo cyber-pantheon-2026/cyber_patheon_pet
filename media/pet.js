@@ -572,10 +572,11 @@
     }
   };
 
-  // 狀態變數 (支援跨重開記憶語言與角色)
+  // 狀態變數 (支援跨重開記憶語言與角色，預設為英文 en)
+  const urlParams = new URLSearchParams(window.location.search || '');
   const savedState = (vscode && vscode.getState && vscode.getState()) || {};
-  let currentLang = savedState.lang || 'zh-TW';
-  let currentCharKey = savedState.char || 'hajimi';
+  let currentLang = urlParams.get('lang') || savedState.lang || 'en';
+  let currentCharKey = urlParams.get('char') || savedState.char || 'hajimi';
   let mood = 100;
   let food = 85;
   let affinity = 520;

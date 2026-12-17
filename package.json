@@ -1,8 +1,8 @@
 {
   "name": "cyber-pantheon-pet",
-  "displayName": "Cyber Pantheon Pet (賽博萬神殿 AI 娘化桌寵)",
-  "description": "賽博萬神殿 (Cyber Pantheon) AI 娘化互動桌面寵物擴充功能：哈基米 (Gemini 元氣貓娘)、小克 (Claude 溫柔大姊姊) 與 龍娘 (ChatGPT 寵溺白龍大姊姊)，支援 SidePanel 狀態欄、去背立繪、粒子特效、喵喵語音與 Prompt 自動語音播報。",
-  "version": "1.3.0",
+  "displayName": "Cyber Pantheon Pet — AI Anime Companion (Hajimi / Claude / Dragon)",
+  "description": "Interactive anime AI desktop pet extension for Antigravity IDE & VS Code featuring Hajimi (Gemini Catgirl), Claude-chan, and Dragon-chan (ChatGPT). Includes SidePanel UI, transparent anime sprites, particle effects, EN/ZH/JA UI & voices, and Prompt Reply Voice Reader.",
+  "version": "1.3.1",
   "publisher": "cyber-pantheon-2026",
   "license": "MIT",
   "repository": {
@@ -29,6 +29,7 @@
     "claude",
     "chatgpt",
     "desktop-pet",
+    "anime",
     "tts"
   ],
   "icon": "media/icon.png",
@@ -41,7 +42,7 @@
       "activitybar": [
         {
           "id": "bilibili-hajimi-sidebar",
-          "title": "賽博萬神殿桌寵",
+          "title": "Cyber Pantheon Pet",
           "icon": "media/icon.svg"
         }
       ]
@@ -51,45 +52,45 @@
         {
           "type": "webview",
           "id": "bilibili-hajimi.petView",
-          "name": "哈基米 (Cyber Pantheon Pet)"
+          "name": "Hajimi (Cyber Pantheon Pet)"
         }
       ]
     },
     "commands": [
       {
         "command": "bilibili-hajimi.openPet",
-        "title": "打開賽博萬神殿桌寵 (哈基米)",
-        "category": "賽博萬神殿桌寵"
+        "title": "Open Cyber Pantheon Pet",
+        "category": "Cyber Pantheon Pet"
       },
       {
         "command": "bilibili-hajimi.openInTab",
-        "title": "在大視窗中打開賽博萬神殿桌寵",
-        "category": "賽博萬神殿桌寵"
+        "title": "Open Cyber Pantheon Pet in Editor Tab",
+        "category": "Cyber Pantheon Pet"
       },
       {
         "command": "bilibili-hajimi.pet",
-        "title": "摸摸哈基米的頭",
-        "category": "賽博萬神殿桌寵"
+        "title": "Headpat Pet",
+        "category": "Cyber Pantheon Pet"
       },
       {
         "command": "bilibili-hajimi.feed",
-        "title": "餵哈基米小魚乾",
-        "category": "賽博萬神殿桌寵"
+        "title": "Feed Pet",
+        "category": "Cyber Pantheon Pet"
       },
       {
         "command": "bilibili-hajimi.play",
-        "title": "用逗貓棒跟哈基米玩",
-        "category": "賽博萬神殿桌寵"
+        "title": "Play with Pet",
+        "category": "Cyber Pantheon Pet"
       },
       {
         "command": "bilibili-hajimi.poke",
-        "title": "戳戳哈基米 (小心哈氣！)",
-        "category": "賽博萬神殿桌寵"
+        "title": "Poke Pet (Careful: Hiss!)",
+        "category": "Cyber Pantheon Pet"
       },
       {
         "command": "bilibili-hajimi.readLastPrompt",
-        "title": "朗讀最新 Prompt 回覆",
-        "category": "賽博萬神殿桌寵"
+        "title": "Read Latest Prompt Reply Aloud",
+        "category": "Cyber Pantheon Pet"
       }
     ],
     "themes": [
