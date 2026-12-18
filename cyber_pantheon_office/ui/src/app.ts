@@ -4,10 +4,11 @@ import {
   applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps';
 import { PIXEL_ASSETS, PIXEL_CHARS, PIXEL_LAYOUT } from './generated_assets';
+import { I18N, type Lang } from './i18n';
 
 type ThemeKey = 'cozy_wood' | 'cyber_violet' | 'midnight_neon';
 type DecoKey = 'plants' | 'coffee_bar' | 'cat_tree' | 'neon_sign' | 'bookshelves';
-type FilterMode = 'workspace' | 'active' | 'all';
+type StatusFilter = 'all' | 'active';
 
 interface TokenUsage {
   inputTokens: number;
@@ -27,6 +28,14 @@ interface SubagentInfo {
   stepCount?: number | null;
 }
 
+interface WorkspaceInfo {
+  id: string;
+  name: string;
+  count: number;
+  runningCount: number;
+  isPrimary?: boolean;
+}
+
 interface DepartmentInfo {
   key: string;
   name: string;
@@ -37,6 +46,8 @@ interface DepartmentInfo {
   role: string;
   conversationId: string | null;
   projectId?: string;
+  workspaceId?: string;
+  workspaceName?: string;
   inWorkspace?: boolean;
   isCanonical?: boolean;
   runState: string;
@@ -54,6 +65,7 @@ interface DepartmentInfo {
 interface OfficeSnapshot {
   generatedAt: string;
   projectId: string;
+  workspaces?: WorkspaceInfo[];
   connection: {
     connected: boolean;
     source?: 'conversation_service' | 'local_sqlite' | 'offline' | string;
@@ -106,13 +118,13 @@ interface RoomPrefs {
 const CAST = ['gemini', 'chatgpt', 'claude'] as const;
 const THEMES: ThemeKey[] = ['cozy_wood', 'cyber_violet', 'midnight_neon'];
 const DECOS: DecoKey[] = ['plants', 'coffee_bar', 'cat_tree', 'neon_sign', 'bookshelves'];
-const DECO_LABEL: Record<DecoKey, string> = {
-  plants: 'PLANT',
-  coffee_bar: 'COFFEE',
-  cat_tree: 'CAT',
-  neon_sign: 'NEON',
-  bookshelves: 'BOOKS',
-};
+const LANGS: Array<{ code: Lang; label: string }> = [
+  { code: 'zh-TW', label: '繁中' },
+  { code: 'en', label: 'EN' },
+  { code: 'ja', label: '日本語' },
+];
+const ALL_WS = '__all__';
+
 const DEFAULT_THEME: Record<string, ThemeKey> = {
   orchestrator: 'cyber_violet',
   'video-dev': 'midnight_neon',
@@ -138,7 +150,9 @@ const SLOTS: Array<[number, number]> = Array.from({ length: MAX_SEATS }, (_, i) 
 const [CX, CY] = PIXEL_LAYOUT.cell_offset;
 
 let currentSnapshot: OfficeSnapshot | null = null;
-let filterMode: FilterMode = 'workspace';
+let lang: Lang = loadSavedLang();
+let selectedWorkspace: string | null = null; // null => auto-pick primary workspace on first snapshot
+let statusFilter: StatusFilter = 'all';
 let openDeptKey: string | null = null;
 let autoRefreshSec: 0 | 5 | 10 = 5;
 let refreshTimer: number | null = null;
@@ -147,11 +161,56 @@ let shellMounted = false;
 let lastTriggerEl: HTMLElement | null = null;
 let copyFeedback = '';
 
+// Modal mounted state (zero-flash in-place patching)
+let mountedSheetKey: string | null = null;
+let mountedSheetLang: Lang | null = null;
+let sheetHeroSig = '';
+let sheetUnitsSig = '';
+let sheetHistSig = '';
+let sheetSubsSig = '';
+let sheetHasTokenChart = false;
+
+// Press-and-hold Workspace Dropdown state
+let wsMenuOpen = false;
+let wsHoldActive = false;
+let wsDownAt = 0;
+
+// Smooth numeric lerp state
+const lerpCurrent = new Map<string, number>();
+const lerpRafs = new Map<string, number>();
+
 const roomNodes = new Map<string, HTMLElement>();
 const roomSigs = new Map<string, string>();
 const prefsMem: Record<string, RoomPrefs> = {};
 
-const app = new App({ name: 'Cyber Pantheon Office', version: '2.0.0' }, {});
+const app = new App({ name: 'Cyber Pantheon Office', version: '2.1.0' }, {});
+
+function loadSavedLang(): Lang {
+  try {
+    const raw = localStorage.getItem('cp-office:lang');
+    if (raw === 'zh-TW' || raw === 'en' || raw === 'ja') return raw;
+  } catch {
+    // Ignore storage denial.
+  }
+  return 'zh-TW';
+}
+
+function setLang(next: Lang): void {
+  if (lang === next) return;
+  lang = next;
+  try {
+    localStorage.setItem('cp-office:lang', next);
+  } catch {
+    // Ignore storage denial.
+  }
+  if (currentSnapshot) {
+    renderAll();
+  }
+}
+
+function t() {
+  return I18N[lang];
+}
 
 function esc(str: string | null | undefined): string {
   return String(str ?? '')
@@ -167,22 +226,71 @@ function nowMs(): number {
 
 function relTime(iso: string | null | undefined): string {
   if (!iso) return '—';
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return '—';
-  const diffSec = Math.max(0, Math.floor((nowMs() - t) / 1000));
-  if (diffSec < 10) return 'now';
-  if (diffSec < 60) return `${diffSec}s`;
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return '—';
+  const d = t();
+  const diffSec = Math.max(0, Math.floor((nowMs() - ts) / 1000));
+  if (diffSec < 10) return d.now;
+  if (diffSec < 60) return `${diffSec}${d.secUnit}`;
   const m = Math.floor(diffSec / 60);
-  if (m < 60) return `${m}m`;
+  if (m < 60) return `${m}${d.minUnit}`;
   const h = Math.floor(m / 60);
-  return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
+  return h < 24 ? `${h}${d.hourUnit}` : `${Math.floor(h / 24)}${d.dayUnit}`;
 }
 
 function fmtTokens(n: number | null | undefined): string {
   if (n === null || n === undefined) return '—';
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
-  return String(n);
+  return String(Math.round(n));
+}
+
+function lerpNumber(
+  el: Element | null,
+  key: string,
+  target: number,
+  fmt: (v: number) => string = (v) => String(Math.round(v)),
+  durationMs = 380
+): void {
+  if (!el) return;
+  const prev = lerpCurrent.get(key);
+  const existingRaf = lerpRafs.get(key);
+  if (existingRaf !== undefined) {
+    cancelAnimationFrame(existingRaf);
+    lerpRafs.delete(key);
+  }
+  if (prev === undefined || prev === target || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    lerpCurrent.set(key, target);
+    el.textContent = fmt(target);
+    return;
+  }
+  const start = performance.now();
+  const delta = target - prev;
+  const step = (now: number) => {
+    const p = Math.min(1, (now - start) / durationMs);
+    const eased = 1 - Math.pow(1 - p, 3);
+    const val = prev + delta * eased;
+    lerpCurrent.set(key, val);
+    el.textContent = fmt(p >= 1 ? target : val);
+    if (p < 1) {
+      lerpRafs.set(key, requestAnimationFrame(step));
+    } else {
+      lerpCurrent.set(key, target);
+      lerpRafs.delete(key);
+    }
+  };
+  lerpRafs.set(key, requestAnimationFrame(step));
+}
+
+function deptLocalized(d: DepartmentInfo) {
+  const tr = t().depts[d.key];
+  if (tr) return tr;
+  return {
+    name: d.name.toUpperCase(),
+    sub: d.workspaceName || d.zhName,
+    zone: d.zone,
+    role: d.role,
+  };
 }
 
 function getPrefs(key: string): RoomPrefs {
@@ -213,8 +321,8 @@ function savePrefs(key: string): void {
 
 function seatState(runState: string, updateTime: string | null | undefined): 'working' | 'thinking' | 'idle' {
   if (runState === 'RUNNING') {
-    const t = Date.parse(updateTime || '');
-    if (!Number.isNaN(t) && nowMs() - t >= WORKING_FRESH_MS) return 'thinking';
+    const ts = Date.parse(updateTime || '');
+    if (!Number.isNaN(ts) && nowMs() - ts >= WORKING_FRESH_MS) return 'thinking';
     return 'working';
   }
   if (runState === 'CANCELLING') return 'thinking';
@@ -227,13 +335,22 @@ const ANIM_FOR_STATE: Record<'working' | 'thinking' | 'idle', string> = {
   idle: 'idle',
 };
 
+function statusKeyFor(d: DepartmentInfo): 'WORKING' | 'THINKING' | 'IDLE' | 'OFFLINE' | 'CANCELLING' {
+  if (d.runState === 'RUNNING') {
+    return seatState(d.runState, d.updateTime) === 'thinking' ? 'THINKING' : 'WORKING';
+  }
+  if (d.runState === 'CANCELLING') return 'CANCELLING';
+  if (d.runState === 'OFFLINE') return 'OFFLINE';
+  return 'IDLE';
+}
+
 function seatsFor(d: DepartmentInfo) {
   if (d.runState === 'OFFLINE' || !d.conversationId) return [];
   const sortedSubs = [...d.subagents].sort(
     (a, b) => Number(b.runState === 'RUNNING') - Number(a.runState === 'RUNNING')
   );
   const shown = sortedSubs.slice(0, MAX_SEATS - 1);
-  const seats = [
+  return [
     {
       lead: true,
       label: d.name,
@@ -249,7 +366,6 @@ function seatsFor(d: DepartmentInfo) {
       char: CAST[(idx + 1) % CAST.length] as (typeof CAST)[number],
     })),
   ];
-  return seats;
 }
 
 function layerImg(src: string, z: number): string {
@@ -260,10 +376,22 @@ function atImg(src: string, x: number, y: number, w: number, h: number, z: numbe
   return `<img class="obj" alt="" src="${src}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;z-index:${z}">`;
 }
 
+function stageSignature(d: DepartmentInfo): string {
+  const p = getPrefs(d.key);
+  return JSON.stringify([
+    d.runState,
+    seatState(d.runState, d.updateTime),
+    d.totalSubagents,
+    p.theme,
+    p.deco,
+    d.subagents.slice(0, 5).map((s) => [s.id, s.runState, seatState(s.runState, s.updateTime)]),
+  ]);
+}
+
 function stageHTML(d: DepartmentInfo): string {
   const p = getPrefs(d.key);
-  const t = p.theme;
-  const A = PIXEL_ASSETS[t];
+  const th = p.theme;
+  const A = PIXEL_ASSETS[th];
   const seats = seatsFor(d);
   const hidden = Math.max(0, d.totalSubagents - Math.max(0, seats.length - 1));
   const isOffline = d.runState === 'OFFLINE' || !d.conversationId;
@@ -286,8 +414,8 @@ function stageHTML(d: DepartmentInfo): string {
     h += `<div class="seat" style="position:absolute;left:${x}px;top:${y}px;width:48px;height:48px;z-index:${z}">`;
     h += atImg(A.chair, 0, 0, 48, 48, 1);
     if (on) {
-      h += `<i class="sprite vfx-glow ${t}" style="left:7px;top:20px;z-index:2;opacity:.85;animation-delay:${delay}s"></i>`;
-      h += `<i class="sprite vfx-glow ${t}" style="left:41px;top:20px;z-index:2;opacity:.85;animation-delay:${(-0.5 - i * 0.23).toFixed(2)}s"></i>`;
+      h += `<i class="sprite vfx-glow ${th}" style="left:7px;top:20px;z-index:2;opacity:.85;animation-delay:${delay}s"></i>`;
+      h += `<i class="sprite vfx-glow ${th}" style="left:41px;top:20px;z-index:2;opacity:.85;animation-delay:${(-0.5 - i * 0.23).toFixed(2)}s"></i>`;
     }
     if (charUrl) {
       h += `<i class="sprite char" data-anim="${ANIM_FOR_STATE[s.state]}" style="--sheet:url(${charUrl});left:${CX}px;top:${CY}px;z-index:3;animation-delay:${delay}s"></i>`;
@@ -295,7 +423,7 @@ function stageHTML(d: DepartmentInfo): string {
     h += atImg(A.desk, 0, 0, 48, 48, 4);
     h += `<i class="sprite mon ${on ? 'on' : ''}" style="--sheet:url(${A.monitors});left:0;top:0;z-index:5;animation-delay:${delay}s"></i>`;
     if (s.state === 'working') {
-      h += `<i class="sprite vfx-sparkles ${t}" style="left:24px;top:27px;z-index:6;animation-delay:${delay}s"></i>`;
+      h += `<i class="sprite vfx-sparkles ${th}" style="left:24px;top:27px;z-index:6;animation-delay:${delay}s"></i>`;
     }
     if (s.lead) {
       h += `<i class="nameplate" style="left:21px;top:34px;background:${d.accent};z-index:6"></i>`;
@@ -307,80 +435,101 @@ function stageHTML(d: DepartmentInfo): string {
   });
 
   if (p.deco.cat_tree) h += layerImg(A.layers.cat_tree, 30);
-  h += `<i class="vfx-ambient ${t}" style="z-index:50"></i>`;
+  h += `<i class="vfx-ambient ${th}" style="z-index:50"></i>`;
   if (hidden > 0) h += `<span class="plaque" style="z-index:60">+${hidden}</span>`;
-  if (isOffline) h += `<span class="offline-sign" style="z-index:70">OFFLINE</span>`;
+  if (isOffline) h += `<span class="offline-sign" style="z-index:70">${esc(t().status.OFFLINE)}</span>`;
   return h + `</div>`;
 }
 
-function isRoomVisible(d: DepartmentInfo): boolean {
-  if (filterMode === 'active') {
-    return d.runState === 'RUNNING' || d.runState === 'CANCELLING' || d.activeSubagents > 0;
+function getWorkspaces(snap: OfficeSnapshot): WorkspaceInfo[] {
+  if (snap.workspaces && snap.workspaces.length > 0) return snap.workspaces;
+  const map = new Map<string, WorkspaceInfo>();
+  for (const d of snap.departments) {
+    const id = d.workspaceId || (d.inWorkspace !== false ? 'VideoIdea' : 'Other');
+    const name = d.workspaceName || id;
+    const prev = map.get(id) || { id, name, count: 0, runningCount: 0, isPrimary: d.inWorkspace !== false };
+    prev.count++;
+    if (d.runState === 'RUNNING' || d.runState === 'CANCELLING' || d.activeSubagents > 0) prev.runningCount++;
+    map.set(id, prev);
   }
-  if (filterMode === 'workspace') {
-    return Boolean(d.conversationId) && (d.inWorkspace !== false);
-  }
+  return Array.from(map.values());
+}
+
+function resolveSelectedWorkspace(snap: OfficeSnapshot): string {
+  const list = getWorkspaces(snap);
+  if (selectedWorkspace === ALL_WS) return ALL_WS;
+  if (selectedWorkspace && list.some((w) => w.id === selectedWorkspace)) return selectedWorkspace;
+  const primary = list.find((w) => w.isPrimary) || list[0];
+  selectedWorkspace = primary ? primary.id : ALL_WS;
+  return selectedWorkspace;
+}
+
+function matchesWorkspace(d: DepartmentInfo, ws: string): boolean {
+  if (ws === ALL_WS) return true;
+  const dw = d.workspaceId || (d.inWorkspace !== false ? 'VideoIdea' : 'Other');
+  return dw === ws;
+}
+
+function isDeptActive(d: DepartmentInfo): boolean {
+  return d.runState === 'RUNNING' || d.runState === 'CANCELLING' || d.activeSubagents > 0;
+}
+
+function isRoomVisible(d: DepartmentInfo, snap: OfficeSnapshot): boolean {
+  const ws = resolveSelectedWorkspace(snap);
+  if (!matchesWorkspace(d, ws)) return false;
+  if (statusFilter === 'active') return isDeptActive(d);
   return true;
 }
 
 function roomSignature(d: DepartmentInfo): string {
-  const p = getPrefs(d.key);
-  const leadAnim = seatState(d.runState, d.updateTime);
   return JSON.stringify([
-    d.runState,
-    leadAnim,
+    stageSignature(d),
     d.activeSubagents,
-    d.totalSubagents,
     d.recent24hSubagents,
     d.usage?.totalTokens ?? null,
-    p.theme,
-    p.deco,
     openDeptKey === d.key,
-    d.subagents.slice(0, 5).map((s) => [s.id, s.runState, seatState(s.runState, s.updateTime)]),
+    lang,
   ]);
 }
 
 function buildRoomInnerHTML(d: DepartmentInfo): string {
   const p = getPrefs(d.key);
-  const tagText =
-    d.runState === 'RUNNING'
-      ? seatState(d.runState, d.updateTime) === 'thinking'
-        ? 'THINKING'
-        : 'WORKING'
-      : d.runState;
-  const tagClass = tagText === 'THINKING' ? 'CANCELLING' : d.runState;
-  const tokBadge = d.usage ? ` · ${fmtTokens(d.usage.totalTokens)} TOK` : '';
+  const dict = t();
+  const loc = deptLocalized(d);
+  const stKey = statusKeyFor(d);
+  const tagClass = stKey === 'THINKING' ? 'CANCELLING' : d.runState;
+  const tokBadge = d.usage ? ` · ${fmtTokens(d.usage.totalTokens)} ${dict.tokShort}` : '';
 
   return `
     <span class="vfx-cursor" aria-hidden="true"><i class="sprite"></i><i class="sprite"></i><i class="sprite"></i><i class="sprite"></i></span>
     <div class="room-head">
       <div>
-        <div class="room-name">${esc(d.name.toUpperCase())}</div>
-        <div class="room-zh">${esc(d.zhName)} · ${esc(d.zone)}</div>
+        <div class="room-name">${esc(loc.name)}</div>
+        <div class="room-zh">${esc(loc.sub)} · ${esc(loc.zone)}</div>
       </div>
-      <span class="state-tag ${esc(tagClass)}" title="RUNNING with no update for 2 min => THINKING">${esc(tagText)}</span>
+      <span class="state-tag ${esc(tagClass)}" title="${esc(dict.statusTip)}">${esc(dict.status[stKey])}</span>
     </div>
-    <button class="stage-btn" type="button" data-open="${esc(d.key)}" aria-label="Open ${esc(d.name)} details: ${esc(d.runState)}, ${d.activeSubagents} of ${d.totalSubagents} subagents active">
+    <button class="stage-btn" type="button" data-open="${esc(d.key)}" aria-label="${esc(loc.name)}: ${esc(dict.status[stKey])}">
       <div class="stage-wrap" style="--letterbox:${PIXEL_LAYOUT.letterbox[p.theme]}">${stageHTML(d)}</div>
     </button>
-    <p class="room-desc">${esc(d.role)}</p>
+    <p class="room-desc">${esc(loc.role)}</p>
     <div class="room-ctrl">
       <div class="swatches" role="radiogroup" aria-label="Room theme">
         ${THEMES.map(
-          (t) =>
-            `<button type="button" role="radio" class="swatch ${t}" data-theme="${t}" data-key="${esc(d.key)}" aria-checked="${p.theme === t}" title="${t}"></button>`
+          (th) =>
+            `<button type="button" role="radio" class="swatch ${th}" data-theme="${th}" data-key="${esc(d.key)}" aria-checked="${p.theme === th}" title="${esc(dict.themes[th])}"></button>`
         ).join('')}
       </div>
       <div class="decos">
         ${DECOS.map(
           (x) =>
-            `<button type="button" class="deco" data-deco="${x}" data-key="${esc(d.key)}" aria-pressed="${!!p.deco[x]}">${DECO_LABEL[x]}</button>`
+            `<button type="button" class="deco" data-deco="${x}" data-key="${esc(d.key)}" aria-pressed="${!!p.deco[x]}">${esc(dict.decos[x])}</button>`
         ).join('')}
       </div>
     </div>
     <div class="room-foot">
-      <span><b>${d.activeSubagents}</b> ACTIVE / <b>${d.totalSubagents}</b> TOTAL · +${d.recent24hSubagents} 24H${tokBadge}</span>
-      <span data-upd="${esc(d.key)}">UPD ${relTime(d.updateTime)}</span>
+      <span><b>${d.activeSubagents}</b> ${esc(dict.footActive)} / <b>${d.totalSubagents}</b> ${esc(dict.footTotal)} · +${d.recent24hSubagents} 24H${tokBadge}</span>
+      <span data-upd="${esc(d.key)}">${esc(dict.upd)} ${relTime(d.updateTime)}</span>
     </div>`;
 }
 
@@ -428,13 +577,18 @@ function mountShell(): void {
       <div class="brand">
         <i class="brand-mark" aria-hidden="true"></i>
         <div>
-          <div class="brand-title">CYBER PANTHEON OFFICE <span id="conn-badge" class="live">LIVE</span></div>
-          <div id="brand-sub" class="brand-sub">星界萬神殿像素辦公室・Zero-Token Live Monitor</div>
+          <div class="brand-title"><span id="brand-title-txt">CYBER PANTHEON OFFICE</span> <span id="conn-badge" class="live">LIVE</span></div>
+          <div id="brand-sub" class="brand-sub"></div>
         </div>
       </div>
       <div class="controls">
+        <div class="lang-switch" role="group" aria-label="Language">
+          ${LANGS.map(
+            (l) => `<button class="pbtn" type="button" data-lang="${l.code}">${l.label}</button>`
+          ).join('')}
+        </div>
         <span id="upd-clock">UPD --:--:--</span>
-        <button class="pbtn" type="button" data-interval="0">OFF</button>
+        <button class="pbtn" type="button" data-interval="0" id="btn-int-0">OFF</button>
         <button class="pbtn active" type="button" data-interval="5">5S</button>
         <button class="pbtn" type="button" data-interval="10">10S</button>
         <button class="pbtn" type="button" id="btn-refresh">REFRESH</button>
@@ -442,66 +596,192 @@ function mountShell(): void {
     </header>
     <div id="err-slot"></div>
     <div class="filterbar">
-      <div class="seg" role="group" aria-label="Room filter">
-        <button type="button" data-f="workspace" aria-pressed="true">WORKSPACE<span class="n" id="cnt-workspace">0</span></button>
-        <button type="button" data-f="active" aria-pressed="false">ACTIVE<span class="n" id="cnt-active">0</span></button>
-        <button type="button" data-f="all" aria-pressed="false">ALL<span class="n" id="cnt-all">0</span></button>
+      <div class="filter-left">
+        <div class="ws-dd" id="ws-dd">
+          <button type="button" class="ws-trigger" id="ws-trigger" aria-haspopup="listbox" aria-expanded="false">
+            <span id="ws-label">ALL WORKSPACES</span>
+            <span class="n" id="ws-count">0</span>
+            <span class="caret" aria-hidden="true">▾</span>
+          </button>
+          <div class="ws-menu" id="ws-menu" role="listbox"></div>
+        </div>
+        <div class="seg" role="group" aria-label="Status filter">
+          <button type="button" data-sf="all" aria-pressed="true"><span id="lbl-sf-all">ALL</span><span class="n" id="cnt-sf-all">0</span></button>
+          <button type="button" data-sf="active" aria-pressed="false"><span id="lbl-sf-active">ACTIVE</span><span class="n" id="cnt-sf-active">0</span></button>
+        </div>
       </div>
       <div id="summary-line" class="summary-line" aria-live="polite"></div>
     </div>
     <section id="room-grid" class="grid"></section>
   `;
+  bindWorkspaceDropdown();
   shellMounted = true;
 }
 
+function setWsMenuOpen(open: boolean): void {
+  wsMenuOpen = open;
+  const dd = document.getElementById('ws-dd');
+  const trig = document.getElementById('ws-trigger');
+  if (dd) dd.classList.toggle('open', open);
+  if (trig) trig.setAttribute('aria-expanded', String(open));
+  if (!open) {
+    document.querySelectorAll('.ws-opt.is-hover').forEach((el) => el.classList.remove('is-hover'));
+  }
+}
+
+function bindWorkspaceDropdown(): void {
+  const trigger = document.getElementById('ws-trigger');
+  if (!trigger) return;
+
+  // Press-down -> hold -> move over item -> release-up to select!
+  trigger.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    if (wsMenuOpen && !wsHoldActive) {
+      setWsMenuOpen(false);
+      return;
+    }
+    wsHoldActive = true;
+    wsDownAt = performance.now();
+    setWsMenuOpen(true);
+  });
+
+  document.addEventListener('pointermove', (e) => {
+    if (!wsHoldActive || !wsMenuOpen) return;
+    const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('.ws-opt') || null;
+    document.querySelectorAll<HTMLElement>('.ws-opt').forEach((opt) => {
+      opt.classList.toggle('is-hover', opt === hit);
+    });
+  });
+
+  document.addEventListener('pointerup', (e) => {
+    if (!wsHoldActive) return;
+    wsHoldActive = false;
+    const hitOpt = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('.ws-opt') || null;
+    const hitTrigger = document.elementFromPoint(e.clientX, e.clientY)?.closest('#ws-trigger');
+    const elapsed = performance.now() - wsDownAt;
+
+    if (hitOpt && hitOpt.dataset.ws) {
+      selectedWorkspace = hitOpt.dataset.ws;
+      setWsMenuOpen(false);
+      renderAll();
+      return;
+    }
+    // Quick tap on trigger (<250ms) keeps menu open for standard click accessibility
+    if (hitTrigger && elapsed < 250) {
+      return;
+    }
+    // Released outside after holding -> cancel & keep previous workspace unchanged
+    setWsMenuOpen(false);
+  });
+
+  document.addEventListener('pointerdown', (e) => {
+    if (!wsMenuOpen || wsHoldActive) return;
+    if (!(e.target as HTMLElement).closest('#ws-dd')) {
+      setWsMenuOpen(false);
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && wsMenuOpen) {
+      wsHoldActive = false;
+      setWsMenuOpen(false);
+    }
+  });
+}
+
 function updateChrome(snap: OfficeSnapshot): void {
+  const dict = t();
+  const titleTxt = document.getElementById('brand-title-txt');
+  if (titleTxt) titleTxt.textContent = dict.brandTitle;
+
   const badge = document.getElementById('conn-badge');
   if (badge) {
-    badge.textContent = snap.connection.connected ? 'LIVE' : 'OFFLINE';
+    badge.textContent = snap.connection.connected ? dict.live : dict.offline;
     badge.classList.toggle('offline', !snap.connection.connected);
   }
   const sub = document.getElementById('brand-sub');
   if (sub) {
-    sub.textContent = `星界萬神殿像素辦公室・${snap.connection.source || 'live'} (Zero Token Refresh)`;
+    sub.textContent = `${dict.brandSubPrefix}・${snap.connection.source || 'live'} (${dict.zeroToken})`;
   }
   const clock = document.getElementById('upd-clock');
   if (clock) {
-    clock.textContent = `UPD ${new Date(snap.generatedAt).toLocaleTimeString([], { hour12: false })}`;
+    clock.textContent = `${dict.upd} ${new Date(snap.generatedAt).toLocaleTimeString([], { hour12: false })}`;
   }
   const errSlot = document.getElementById('err-slot');
   if (errSlot) {
     errSlot.innerHTML = !snap.connection.connected
-      ? `<div class="error-banner">⚠️ 無法連線至 Antigravity（<code>${esc(snap.connection.lsAddress)}</code>）：${esc(snap.connection.error)}</div>`
+      ? `<div class="error-banner">⚠️ ${esc(dict.errConnect)} (<code>${esc(snap.connection.lsAddress)}</code>): ${esc(snap.connection.error)}</div>`
       : '';
   }
 
+  document.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.lang === lang);
+  });
+  const offBtn = document.getElementById('btn-int-0');
+  if (offBtn) offBtn.textContent = dict.off;
   document.querySelectorAll<HTMLButtonElement>('[data-interval]').forEach((b) => {
     b.classList.toggle('active', Number(b.dataset.interval) === autoRefreshSec);
   });
   const refBtn = document.getElementById('btn-refresh') as HTMLButtonElement | null;
   if (refBtn) {
     refBtn.disabled = isRefreshing;
-    refBtn.textContent = isRefreshing ? 'SYNC…' : 'REFRESH';
+    refBtn.textContent = isRefreshing ? dict.syncing : dict.refresh;
   }
 
-  const deps = snap.departments;
-  const counts = {
-    workspace: deps.filter((d) => Boolean(d.conversationId) && d.inWorkspace !== false).length,
-    active: deps.filter((d) => d.runState === 'RUNNING' || d.runState === 'CANCELLING' || d.activeSubagents > 0).length,
-    all: deps.length,
-  };
-  (['workspace', 'active', 'all'] as FilterMode[]).forEach((f) => {
-    const c = document.getElementById(`cnt-${f}`);
-    if (c) c.textContent = String(counts[f]);
-    const btn = document.querySelector<HTMLButtonElement>(`[data-f="${f}"]`);
-    if (btn) btn.setAttribute('aria-pressed', String(filterMode === f));
+  // Workspace Dropdown + Composable Status Filter
+  const wsList = getWorkspaces(snap);
+  const curWs = resolveSelectedWorkspace(snap);
+  const wsScoped = snap.departments.filter((d) => matchesWorkspace(d, curWs));
+  const curWsMeta = wsList.find((w) => w.id === curWs);
+
+  const wsLabel = document.getElementById('ws-label');
+  const wsCount = document.getElementById('ws-count');
+  if (wsLabel) wsLabel.textContent = curWs === ALL_WS ? dict.allWorkspaces : curWsMeta?.name || curWs;
+  if (wsCount) wsCount.textContent = String(wsScoped.length);
+
+  const wsMenu = document.getElementById('ws-menu');
+  if (wsMenu) {
+    const totalRunning = snap.departments.filter(isDeptActive).length;
+    const optsHtml = [
+      `<button type="button" class="ws-opt ${curWs === ALL_WS ? 'selected' : ''}" role="option" aria-selected="${curWs === ALL_WS}" data-ws="${ALL_WS}">
+        <span class="ws-opt-name">${esc(dict.allWorkspaces)}</span>
+        <span class="ws-opt-meta">${totalRunning > 0 ? '<i class="ws-dot"></i>' : ''}<span class="n">${snap.departments.length}</span></span>
+      </button>`,
+      ...wsList.map(
+        (w) => `<button type="button" class="ws-opt ${curWs === w.id ? 'selected' : ''}" role="option" aria-selected="${curWs === w.id}" data-ws="${esc(w.id)}">
+          <span class="ws-opt-name">${esc(w.name)}</span>
+          <span class="ws-opt-meta">${w.runningCount > 0 ? '<i class="ws-dot"></i>' : ''}<span class="n">${w.count}</span></span>
+        </button>`
+      ),
+      `<div class="ws-hint">${esc(dict.wsHoldHint)}</div>`,
+    ].join('');
+    if (wsMenu.dataset.sig !== optsHtml) {
+      wsMenu.innerHTML = optsHtml;
+      wsMenu.dataset.sig = optsHtml;
+    }
+  }
+
+  const lblAll = document.getElementById('lbl-sf-all');
+  const lblAct = document.getElementById('lbl-sf-active');
+  if (lblAll) lblAll.textContent = dict.filterAll;
+  if (lblAct) lblAct.textContent = dict.filterActive;
+
+  const cntAll = document.getElementById('cnt-sf-all');
+  const cntAct = document.getElementById('cnt-sf-active');
+  if (cntAll) cntAll.textContent = String(wsScoped.length);
+  if (cntAct) cntAct.textContent = String(wsScoped.filter(isDeptActive).length);
+
+  (['all', 'active'] as StatusFilter[]).forEach((sf) => {
+    const btn = document.querySelector<HTMLButtonElement>(`[data-sf="${sf}"]`);
+    if (btn) btn.setAttribute('aria-pressed', String(statusFilter === sf));
   });
 
   const summaryEl = document.getElementById('summary-line');
   if (summaryEl) {
     const tokTotal = (snap.kpis.totalInputTokens || 0) + (snap.kpis.totalOutputTokens || 0);
-    const tokPart = tokTotal > 0 ? ` · <b>${fmtTokens(tokTotal)}</b> TOKENS` : '';
-    summaryEl.innerHTML = `<b>${snap.kpis.runningDepartments}</b>/${snap.kpis.totalDepartments} ROOMS RUNNING · <b>${snap.kpis.activeSubagents}</b> ACTIVE / ${snap.kpis.totalSubagents} SUBAGENTS · +${snap.kpis.recent24hSubagents} 24H${tokPart}`;
+    const tokPart = tokTotal > 0 ? ` · <b>${fmtTokens(tokTotal)}</b> ${esc(dict.tokensLabel)}` : '';
+    summaryEl.innerHTML = `<b>${snap.kpis.runningDepartments}</b>/${snap.kpis.totalDepartments} ${esc(dict.roomsRunning)} · <b>${snap.kpis.activeSubagents}</b> ${esc(dict.activeLabel)} / ${snap.kpis.totalSubagents} ${esc(dict.subagentsLabel)} · +${snap.kpis.recent24hSubagents} 24H${tokPart}`;
   }
 }
 
@@ -525,7 +805,7 @@ function patchSingleRoom(d: DepartmentInfo, force = false): HTMLElement {
   } else {
     // Only refresh relative timestamp text without touching running sprite animations
     const upd = node.querySelector(`[data-upd="${CSS.escape(d.key)}"]`);
-    if (upd) upd.textContent = `UPD ${relTime(d.updateTime)}`;
+    if (upd) upd.textContent = `${t().upd} ${relTime(d.updateTime)}`;
   }
   return node;
 }
@@ -534,10 +814,10 @@ function diffGrid(snap: OfficeSnapshot): void {
   const grid = document.getElementById('room-grid');
   if (!grid) return;
 
-  const visibleDeps = snap.departments.filter(isRoomVisible);
+  const visibleDeps = snap.departments.filter((d) => isRoomVisible(d, snap));
   const emptyEl = grid.querySelector('.empty-grid');
   if (visibleDeps.length === 0) {
-    grid.innerHTML = `<div class="empty-grid">NO ROOMS MATCH "${esc(filterMode.toUpperCase())}" FILTER</div>`;
+    grid.innerHTML = `<div class="empty-grid">${esc(t().noRoomsMatch)}</div>`;
     return;
   }
   if (emptyEl) emptyEl.remove();
@@ -565,24 +845,13 @@ function renderAll(): void {
   if (openDeptKey) {
     const dlg = document.getElementById('sheet') as HTMLDialogElement | null;
     if (dlg?.open) {
-      renderSheetContent(openDeptKey, false);
+      syncSheet(openDeptKey, false);
     }
   }
 }
 
-// ── Bottom-Sheet Modal ───────────────────────────────────────────────────────
-function renderSheetContent(key: string, includeHero: boolean): void {
-  if (!currentSnapshot) return;
-  const snap = currentSnapshot;
-  const d = snap.departments.find((x) => x.key === key);
-  if (!d) return;
-
-  const st: Record<string, number> = { RUNNING: 0, IDLE: 0, CANCELLING: 0 };
-  d.subagents.forEach((s) => {
-    st[s.runState] = (st[s.runState] || 0) + 1;
-  });
-
-  // 24h activity: 12 two-hour buckets
+// ── Zero-Flash Bottom-Sheet Modal with Smooth Lerp ───────────────────────────
+function computeBuckets(d: DepartmentInfo) {
   const buckets = Array.from({ length: 12 }, () => ({ n: 0, run: 0 }));
   const stamp = (iso: string | null | undefined, run: boolean) => {
     if (!iso) return;
@@ -596,179 +865,358 @@ function renderSheetContent(key: string, includeHero: boolean): void {
   stamp(d.updateTime, d.runState === 'RUNNING');
   const maxB = Math.max(1, ...buckets.map((b) => b.n));
   const unit = Math.max(1, Math.ceil(maxB / 8));
+  return { buckets, unit };
+}
 
+function mountSheetSkeleton(panel: HTMLElement, snap: OfficeSnapshot, d: DepartmentInfo): void {
+  const dict = t();
+  const loc = deptLocalized(d);
+  const p = getPrefs(d.key);
+  const stKey = statusKeyFor(d);
+  const tagClass = stKey === 'THINKING' ? 'CANCELLING' : d.runState;
+  const dist = snap.subagentDistribution.filter((x) => x.inWorkspace !== false || x.key === d.key);
+  const hasTok = Boolean(d.usage);
+  sheetHasTokenChart = hasTok;
+
+  panel.style.setProperty('--accent', d.accent);
+  panel.innerHTML = `
+    <div class="sheet-grabber" id="grab" aria-hidden="true"></div>
+    <div class="sh-head">
+      <div>
+        <div class="sh-title" id="sh-title">${esc(loc.name)}</div>
+        <div class="sh-sub" id="sh-sub">${esc(loc.sub)} · ${esc(loc.zone)}</div>
+      </div>
+      <span id="sh-state" class="state-tag ${esc(tagClass)}" style="margin-left:6px">${esc(dict.status[stKey])}</span>
+      <button class="pbtn sh-close" type="button" id="sh-close" aria-label="${esc(dict.close)}">${esc(dict.close)}</button>
+    </div>
+    <div id="sheet-hero" class="stage-wrap sheet-stage" style="margin-top:12px;--letterbox:${PIXEL_LAYOUT.letterbox[p.theme]}">${stageHTML(d)}</div>
+    <div id="sheet-body" class="sheet-body">
+      <section class="sheet-section">
+        <h3>${esc(dict.details)}</h3>
+        <dl class="kv">
+          <dt>${esc(dict.role)}</dt><dd data-s="role">${esc(loc.role)}</dd>
+          <dt>${esc(dict.summary)}</dt><dd data-s="summary"></dd>
+          <dt>${esc(dict.chat)}</dt><dd data-s="chat"></dd>
+          <dt>${esc(dict.modelSteps)}</dt><dd data-s="model-steps"></dd>
+          <dt>${esc(dict.updated)}</dt><dd data-s="updated"></dd>
+          <dt>${esc(dict.source)}</dt><dd data-s="source"></dd>
+        </dl>
+      </section>
+
+      <section class="sheet-section">
+        <h3>${esc(dict.telemetry)}</h3>
+        <div class="kpis">
+          <div class="kpi px-box"><div class="l">${esc(dict.activeSubagents)}</div><div class="v" style="color:var(--po-working)" data-s="kpi-active">0</div><div class="s">${esc(dict.runningCancelling)}</div></div>
+          <div class="kpi px-box"><div class="l">${esc(dict.totalSubagents)}</div><div class="v" data-s="kpi-total">0</div><div class="s"><span data-s="kpi-share">0%</span> ${esc(dict.ofOrg)}</div></div>
+          <div class="kpi px-box"><div class="l">${esc(dict.last24h)}</div><div class="v" data-s="kpi-24h">+0</div><div class="s">${esc(dict.updatedIn24h)}</div></div>
+          <div class="kpi px-box">
+            <div class="l" data-s="kpi-tok-lbl">${esc(dict.tokenUsage)}</div>
+            <div class="v" style="color:var(--po-focus)" data-s="kpi-tok-val">—</div>
+            <div class="s" data-s="kpi-tok-sub"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="sheet-section">
+        <h3>${esc(dict.charts)}</h3>
+        <div class="charts">
+          <div class="chart px-box">
+            <h4>${esc(dict.seatStates)} <small data-s="ch-listed"></small></h4>
+            <div class="units" data-s="ch-units"></div>
+            <div class="legend" data-s="ch-legend"></div>
+          </div>
+          <div class="chart px-box">
+            <h4>${esc(dict.activity24h)} <small data-s="ch-unit"></small></h4>
+            <div class="hist" data-s="ch-hist"></div>
+            <div class="haxis">${Array.from({ length: 12 }, (_, i) => `<span>${i % 3 === 0 ? `-${24 - i * 2}H` : ''}</span>`).join('')}</div>
+          </div>
+          <div class="chart px-box">
+            <h4>${esc(dict.orgSubagents)} <small>${esc(dict.sqrtTotalActive)}</small></h4>
+            <div class="bars" data-s="ch-org-bars">
+              ${dist
+                .map(
+                  (x) => `<div class="bar ${x.key === d.key ? 'me' : ''}" data-org-key="${esc(x.key)}">
+                    <span>${esc(x.name.toUpperCase().slice(0, 12))}</span>
+                    <span class="track">
+                      <span class="fill" data-org-total="${esc(x.key)}" style="--c:${x.key === d.key ? x.accent : 'var(--po-line-hi)'};width:0%"></span>
+                      <span class="fill act" data-org-act="${esc(x.key)}" style="width:0%"></span>
+                    </span>
+                    <span class="num" data-org-num="${esc(x.key)}">0</span>
+                  </div>`
+                )
+                .join('')}
+            </div>
+          </div>
+          ${
+            hasTok
+              ? `<div class="chart px-box" data-s="tok-chart">
+                  <h4>${esc(dict.tokenBreakdown)} <small data-s="tok-chart-sub"></small></h4>
+                  <div class="bars">
+                    <div class="bar me">
+                      <span>${esc(dict.inputLabel)}</span>
+                      <span class="track"><span class="fill" data-tok-bar="in" style="--c:#38bdf8;width:0%"></span></span>
+                      <span class="num" data-tok-num="in">—</span>
+                    </div>
+                    <div class="bar me">
+                      <span>${esc(dict.outputLabel)}</span>
+                      <span class="track"><span class="fill" data-tok-bar="out" style="--c:#fbbf24;width:0%"></span></span>
+                      <span class="num" data-tok-num="out">—</span>
+                    </div>
+                    <div class="bar me">
+                      <span>${esc(dict.cacheReadLabel)}</span>
+                      <span class="track"><span class="fill" data-tok-bar="cache" style="--c:#a78bfa;width:0%"></span></span>
+                      <span class="num" data-tok-num="cache">—</span>
+                    </div>
+                  </div>
+                </div>`
+              : ''
+          }
+        </div>
+      </section>
+
+      <section class="sheet-section">
+        <h3>${esc(dict.subagentsHeading)} <span style="color:var(--po-text-3)" data-s="subs-count"></span></h3>
+        <div class="subs" data-s="subs-list"></div>
+      </section>
+    </div>`;
+
+  observeStageWrap(panel.querySelector('#sheet-hero'));
+  const closeBtn = panel.querySelector<HTMLButtonElement>('#sh-close');
+  if (closeBtn) closeBtn.onclick = closeSheet;
+  bindDrag(panel.querySelector<HTMLElement>('#grab'), panel);
+
+  mountedSheetKey = d.key;
+  mountedSheetLang = lang;
+  sheetHeroSig = stageSignature(d);
+  sheetUnitsSig = '';
+  sheetHistSig = '';
+  sheetSubsSig = '';
+}
+
+function patchSheetInPlace(panel: HTMLElement, snap: OfficeSnapshot, d: DepartmentInfo): void {
+  const dict = t();
+  const p = getPrefs(d.key);
+  const stKey = statusKeyFor(d);
+  const tagClass = stKey === 'THINKING' ? 'CANCELLING' : d.runState;
+
+  // 1. Header status badge
+  const stTag = panel.querySelector('#sh-state');
+  if (stTag) {
+    stTag.className = `state-tag ${tagClass}`;
+    stTag.textContent = dict.status[stKey];
+  }
+
+  // 2. Hero stage: ONLY update if seats/runState/theme/deco actually changed (zero flicker!)
+  const nextHeroSig = stageSignature(d);
+  if (nextHeroSig !== sheetHeroSig) {
+    const hero = panel.querySelector<HTMLElement>('#sheet-hero');
+    if (hero) {
+      hero.style.setProperty('--letterbox', PIXEL_LAYOUT.letterbox[p.theme]);
+      hero.innerHTML = stageHTML(d);
+      observeStageWrap(hero);
+    }
+    sheetHeroSig = nextHeroSig;
+  }
+
+  // 3. Details fields (in-place text updates, zero DOM wipe)
+  const q = (sel: string) => panel.querySelector<HTMLElement>(`[data-s="${sel}"]`);
+  const setTxt = (sel: string, txt: string) => {
+    const el = q(sel);
+    if (el && el.textContent !== txt) el.textContent = txt;
+  };
+  setTxt('summary', d.summary || '—');
+
+  const conv = d.conversationId ? `conversation://${d.conversationId}` : null;
+  const chatEl = q('chat');
+  if (chatEl) {
+    const chatHtml = conv
+      ? `<span class="code">${esc(conv)}</span><button type="button" class="copy-btn" data-copy="${esc(conv)}">${esc(copyFeedback === conv ? dict.copied : dict.copy)}</button>`
+      : '—';
+    if (chatEl.dataset.sig !== chatHtml) {
+      chatEl.innerHTML = chatHtml;
+      chatEl.dataset.sig = chatHtml;
+    }
+  }
+
+  const u = d.usage;
+  const msEl = q('model-steps');
+  if (msEl) {
+    const msHtml = `${u?.model ? `<span class="code">${esc(u.model)}</span> ` : ''}${d.stepCount != null ? `<span class="code">${d.stepCount} ${esc(dict.stepsUnit)}</span>` : '—'}`;
+    if (msEl.dataset.sig !== msHtml) {
+      msEl.innerHTML = msHtml;
+      msEl.dataset.sig = msHtml;
+    }
+  }
+
+  const relUpd = relTime(d.updateTime);
+  const relSuffix = relUpd === dict.now || relUpd === '—' ? '' : (lang === 'en' ? ` ${dict.ago}` : dict.ago);
+  setTxt(
+    'updated',
+    d.updateTime ? `${new Date(d.updateTime).toLocaleString()} · ${relUpd}${relSuffix}` : '—'
+  );
+  const srcEl = q('source');
+  if (srcEl) {
+    const srcHtml = `<span class="code">${esc(snap.connection.source || 'live')}</span> <span class="code">${esc(snap.connection.lsAddress)}</span>`;
+    if (srcEl.dataset.sig !== srcHtml) {
+      srcEl.innerHTML = srcHtml;
+      srcEl.dataset.sig = srcHtml;
+    }
+  }
+
+  // 4. Smoothly Lerp KPI numeric counters
+  const share = snap.kpis.totalSubagents ? Math.round((d.totalSubagents / snap.kpis.totalSubagents) * 100) : 0;
+  lerpNumber(q('kpi-active'), `sh:${d.key}:active`, d.activeSubagents);
+  lerpNumber(q('kpi-total'), `sh:${d.key}:total`, d.totalSubagents);
+  lerpNumber(q('kpi-share'), `sh:${d.key}:share`, share, (v) => `${Math.round(v)}%`);
+  lerpNumber(q('kpi-24h'), `sh:${d.key}:24h`, d.recent24hSubagents, (v) => `+${Math.round(v)}`);
+
+  if (u) {
+    setTxt('kpi-tok-lbl', `${dict.tokenUsage} (${u.turns} ${dict.turnsUnit})`);
+    const tokValEl = q('kpi-tok-val');
+    if (tokValEl) tokValEl.style.color = 'var(--po-focus)';
+    lerpNumber(tokValEl, `sh:${d.key}:tok`, u.totalTokens, (v) => fmtTokens(v));
+    setTxt(
+      'kpi-tok-sub',
+      `${dict.inTok} ${fmtTokens(u.inputTokens)} · ${dict.outTok} ${fmtTokens(u.outputTokens)} · ${dict.cacheTok} ${fmtTokens(u.cacheReadTokens)}`
+    );
+  } else {
+    setTxt('kpi-tok-lbl', dict.tokenUsage);
+    const tokValEl = q('kpi-tok-val');
+    if (tokValEl) {
+      tokValEl.style.color = 'var(--po-text-3)';
+      tokValEl.textContent = '—';
+    }
+    setTxt('kpi-tok-sub', `${d.stepCount != null ? `${d.stepCount} ${dict.stepsUnit} · ` : ''}${dict.noTokenRecords}`);
+  }
+
+  // 5. Seat States unit chart (diffed by signature)
+  const st: Record<string, number> = { RUNNING: 0, IDLE: 0, CANCELLING: 0 };
+  d.subagents.forEach((s) => {
+    st[s.runState] = (st[s.runState] || 0) + 1;
+  });
+  setTxt('ch-listed', `${d.subagents.length} ${dict.listed}`);
+  const nextUnitsSig = JSON.stringify(d.subagents.map((s) => [s.id, s.runState]));
+  if (nextUnitsSig !== sheetUnitsSig) {
+    const unitsEl = q('ch-units');
+    if (unitsEl) {
+      unitsEl.innerHTML =
+        d.subagents
+          .map((s) => `<i class="unit ${esc(s.runState)}" title="${esc(s.label)} · ${esc(s.runState)}"></i>`)
+          .join('') || `<span class="legend">${esc(dict.noSubagents)}</span>`;
+    }
+    const legEl = q('ch-legend');
+    if (legEl) {
+      legEl.innerHTML = `
+        <span><i style="background:var(--po-working)"></i>${esc(dict.runShort)} ${st.RUNNING}</span>
+        <span><i style="background:var(--po-idle)"></i>${esc(dict.idleShort)} ${st.IDLE}</span>
+        <span><i style="background:var(--po-thinking)"></i>${esc(dict.cancelShort)} ${st.CANCELLING || 0}</span>`;
+    }
+    sheetUnitsSig = nextUnitsSig;
+  }
+
+  // 6. 24h Histogram (diffed by signature)
+  const { buckets, unit } = computeBuckets(d);
+  setTxt('ch-unit', `${dict.oneBlock} ${unit}`);
+  const nextHistSig = JSON.stringify([unit, buckets]);
+  if (nextHistSig !== sheetHistSig) {
+    const histEl = q('ch-hist');
+    if (histEl) {
+      histEl.innerHTML = buckets
+        .map(
+          (b) =>
+            `<div class="hcol">${Array.from(
+              { length: Math.ceil(b.n / unit) },
+              (_, i) => `<i class="${i < Math.ceil(b.run / unit) ? 'run' : ''}"></i>`
+            ).join('')}</div>`
+        )
+        .join('');
+    }
+    sheetHistSig = nextHistSig;
+  }
+
+  // 7. Org Subagents √-scale bars (smooth CSS width transition + lerp numbers)
   const dist = snap.subagentDistribution.filter((x) => x.inWorkspace !== false || x.key === d.key);
   const maxT = Math.sqrt(Math.max(1, ...dist.map((x) => x.total)));
-  const sq = (v: number) => ((Math.sqrt(v) / maxT) * 100).toFixed(1);
-  const share = snap.kpis.totalSubagents ? Math.round((d.totalSubagents / snap.kpis.totalSubagents) * 100) : 0;
-  const conv = d.conversationId ? `conversation://${d.conversationId}` : null;
+  const sq = (v: number) => `${((Math.sqrt(v) / maxT) * 100).toFixed(1)}%`;
+  for (const x of dist) {
+    const tBar = panel.querySelector<HTMLElement>(`[data-org-total="${CSS.escape(x.key)}"]`);
+    const aBar = panel.querySelector<HTMLElement>(`[data-org-act="${CSS.escape(x.key)}"]`);
+    const nEl = panel.querySelector<HTMLElement>(`[data-org-num="${CSS.escape(x.key)}"]`);
+    if (tBar) tBar.style.width = sq(x.total);
+    if (aBar) aBar.style.width = sq(x.active);
+    lerpNumber(nEl, `sh:org:${x.key}`, x.total);
+  }
 
-  // Token telemetry tile + breakdown chart (100% real data, never fabricated)
-  const u = d.usage;
-  const tokenTileHtml = u
-    ? `<div class="kpi px-box">
-         <div class="l">TOKEN USAGE (${u.turns} TURNS)</div>
-         <div class="v" style="color:var(--po-focus)">${fmtTokens(u.totalTokens)}</div>
-         <div class="s">IN ${fmtTokens(u.inputTokens)} · OUT ${fmtTokens(u.outputTokens)} · CACHE ${fmtTokens(u.cacheReadTokens)}</div>
-       </div>`
-    : `<div class="kpi px-box">
-         <div class="l">TOKEN USAGE</div>
-         <div class="v" style="color:var(--po-text-3)">—</div>
-         <div class="s">${d.stepCount != null ? `STEPS ${d.stepCount} · ` : ''}No transcript token records yet</div>
-       </div>`;
+  // 8. Token Breakdown √-scale bars (smooth CSS width transition + lerp numbers)
+  if (u) {
+    setTxt('tok-chart-sub', `${dict.sqrtScale} · ${u.turns} ${dict.turnsUnit}`);
+    const maxTok = Math.sqrt(Math.max(1, u.inputTokens, u.outputTokens, u.cacheReadTokens));
+    const setTokRow = (rk: string, val: number) => {
+      const bEl = panel.querySelector<HTMLElement>(`[data-tok-bar="${rk}"]`);
+      const nEl = panel.querySelector<HTMLElement>(`[data-tok-num="${rk}"]`);
+      if (bEl) bEl.style.width = `${((Math.sqrt(val) / maxTok) * 100).toFixed(1)}%`;
+      lerpNumber(nEl, `sh:${d.key}:tok:${rk}`, val, (v) => fmtTokens(v));
+    };
+    setTokRow('in', u.inputTokens);
+    setTokRow('out', u.outputTokens);
+    setTokRow('cache', u.cacheReadTokens);
+  }
 
-  const tokenChartHtml = u
-    ? (() => {
-        const rows = [
-          { label: 'INPUT', val: u.inputTokens, color: '#38bdf8' },
-          { label: 'OUTPUT', val: u.outputTokens, color: '#fbbf24' },
-          { label: 'CACHE READ', val: u.cacheReadTokens, color: '#a78bfa' },
-        ];
-        const maxTok = Math.sqrt(Math.max(1, ...rows.map((r) => r.val)));
-        return `<div class="chart px-box">
-          <h4>TOKEN BREAKDOWN <small>√ SCALE · ${u.turns} TURNS</small></h4>
-          <div class="bars">
-            ${rows
-              .map(
-                (r) => `<div class="bar me">
-                  <span>${r.label}</span>
-                  <span class="track"><span class="fill px-bar-fill" style="--c:${r.color};width:${((Math.sqrt(r.val) / maxTok) * 100).toFixed(1)}%"></span></span>
-                  <span class="num">${fmtTokens(r.val)}</span>
-                </div>`
-              )
-              .join('')}
-          </div>
-        </div>`;
-      })()
-    : '';
+  // 9. Subagents list (diffed by signature)
+  setTxt('subs-count', `(${d.subagents.length} / ${d.totalSubagents})`);
+  const nextSubsSig = JSON.stringify(d.subagents.map((s) => [s.id, s.runState, seatState(s.runState, s.updateTime)]));
+  const subsEl = q('subs-list');
+  if (subsEl) {
+    if (nextSubsSig !== sheetSubsSig) {
+      subsEl.innerHTML =
+        d.subagents
+          .map((s, i) => {
+            const c = CAST[(i + 1) % CAST.length];
+            const state = seatState(s.runState, s.updateTime);
+            const charUrl = PIXEL_CHARS[c];
+            return `<div class="sub">
+              <i class="head" style="background-image:${charUrl ? `url(${charUrl})` : 'none'};background-position:${state === 'working' ? -96 : 0}px 0" aria-hidden="true"></i>
+              <span class="lbl" title="${esc(s.id)}">${esc(s.label)} <span class="id">${esc(s.shortId)}</span></span>
+              <span class="st"><i class="sprite vfx-bubble icon ${state}"></i></span>
+              <span class="t" data-sub-t="${esc(s.id)}">${relTime(s.updateTime)}</span>
+            </div>`;
+          })
+          .join('') || `<p class="legend">${esc(dict.noSubagents)}</p>`;
+      sheetSubsSig = nextSubsSig;
+    } else {
+      for (const s of d.subagents) {
+        const tEl = subsEl.querySelector(`[data-sub-t="${CSS.escape(s.id)}"]`);
+        if (tEl) tEl.textContent = relTime(s.updateTime);
+      }
+    }
+  }
+}
 
-  const bodyHtml = `
-    <section class="sheet-section">
-      <h3>DETAILS</h3>
-      <dl class="kv">
-        <dt>ROLE</dt><dd>${esc(d.role)}</dd>
-        <dt>SUMMARY</dt><dd>${esc(d.summary) || '—'}</dd>
-        <dt>CHAT</dt><dd>${
-          conv
-            ? `<span class="code">${esc(conv)}</span><button type="button" class="copy-btn" data-copy="${esc(conv)}">${copyFeedback === conv ? 'COPIED!' : 'COPY'}</button>`
-            : '—'
-        }</dd>
-        <dt>MODEL / STEPS</dt><dd>${u?.model ? `<span class="code">${esc(u.model)}</span> ` : ''}${d.stepCount != null ? `<span class="code">${d.stepCount} steps</span>` : '—'}</dd>
-        <dt>UPDATED</dt><dd>${d.updateTime ? `${esc(new Date(d.updateTime).toLocaleString())} · ${relTime(d.updateTime)} ago` : '—'}</dd>
-        <dt>SOURCE</dt><dd><span class="code">${esc(snap.connection.source || 'live')}</span> <span class="code">${esc(snap.connection.lsAddress)}</span></dd>
-      </dl>
-    </section>
-
-    <section class="sheet-section">
-      <h3>TELEMETRY</h3>
-      <div class="kpis">
-        <div class="kpi px-box"><div class="l">ACTIVE SUBAGENTS</div><div class="v" style="color:var(--po-working)">${d.activeSubagents}</div><div class="s">RUNNING + CANCELLING</div></div>
-        <div class="kpi px-box"><div class="l">TOTAL SUBAGENTS</div><div class="v">${d.totalSubagents}</div><div class="s">${share}% OF ORG</div></div>
-        <div class="kpi px-box"><div class="l">LAST 24H</div><div class="v">+${d.recent24hSubagents}</div><div class="s">UPDATED IN 24H</div></div>
-        ${tokenTileHtml}
-      </div>
-    </section>
-
-    <section class="sheet-section">
-      <h3>CHARTS</h3>
-      <div class="charts">
-        <div class="chart px-box">
-          <h4>SEAT STATES <small>${d.subagents.length} LISTED</small></h4>
-          <div class="units">${
-            d.subagents.map((s) => `<i class="unit ${esc(s.runState)}" title="${esc(s.label)} · ${esc(s.runState)}"></i>`).join('') ||
-            '<span class="legend">NO SUBAGENTS</span>'
-          }</div>
-          <div class="legend">
-            <span><i style="background:var(--po-working)"></i>RUN ${st.RUNNING}</span>
-            <span><i style="background:var(--po-idle)"></i>IDLE ${st.IDLE}</span>
-            <span><i style="background:var(--po-thinking)"></i>CANCEL ${st.CANCELLING || 0}</span>
-          </div>
-        </div>
-        <div class="chart px-box">
-          <h4>ACTIVITY 24H <small>1 BLOCK = ${unit}</small></h4>
-          <div class="hist">${buckets
-            .map(
-              (b) =>
-                `<div class="hcol">${Array.from(
-                  { length: Math.ceil(b.n / unit) },
-                  (_, i) => `<i class="px-col-fill ${i < Math.ceil(b.run / unit) ? 'run' : ''}"></i>`
-                ).join('')}</div>`
-            )
-            .join('')}</div>
-          <div class="haxis">${buckets.map((_, i) => `<span>${i % 3 === 0 ? `-${24 - i * 2}H` : ''}</span>`).join('')}</div>
-        </div>
-        <div class="chart px-box">
-          <h4>ORG SUBAGENTS <small>√ SCALE · TOTAL / ACTIVE</small></h4>
-          <div class="bars">
-            ${dist
-              .map(
-                (x) => `<div class="bar ${x.key === d.key ? 'me' : ''}">
-                  <span>${esc(x.name.toUpperCase().slice(0, 12))}</span>
-                  <span class="track">
-                    <span class="fill px-bar-fill" style="--c:${x.key === d.key ? x.accent : 'var(--po-line-hi)'};width:${sq(x.total)}%"></span>
-                    <span class="fill act" style="width:${sq(x.active)}%"></span>
-                  </span>
-                  <span class="num">${x.total}</span>
-                </div>`
-              )
-              .join('')}
-          </div>
-        </div>
-        ${tokenChartHtml}
-      </div>
-    </section>
-
-    <section class="sheet-section">
-      <h3>SUBAGENTS <span style="color:var(--po-text-3)">(${d.subagents.length} OF ${d.totalSubagents})</span></h3>
-      <div class="subs">
-        ${
-          d.subagents
-            .map((s, i) => {
-              const c = CAST[(i + 1) % CAST.length];
-              const state = seatState(s.runState, s.updateTime);
-              const charUrl = PIXEL_CHARS[c];
-              return `<div class="sub">
-                <i class="head" style="background-image:${charUrl ? `url(${charUrl})` : 'none'};background-position:${state === 'working' ? -96 : 0}px 0" aria-hidden="true"></i>
-                <span class="lbl" title="${esc(s.id)}">${esc(s.label)} <span class="id">${esc(s.shortId)}</span></span>
-                <span class="st"><i class="sprite vfx-bubble icon ${state}"></i></span>
-                <span class="t">${relTime(s.updateTime)}</span>
-              </div>`;
-            })
-            .join('') || '<p class="legend">NO SUBAGENTS</p>'
-        }
-      </div>
-    </section>`;
-
+function syncSheet(key: string, forceRemount: boolean): void {
+  if (!currentSnapshot) return;
+  const d = currentSnapshot.departments.find((x) => x.key === key);
+  if (!d) return;
   const panel = document.getElementById('sheet-panel');
   if (!panel) return;
-  panel.style.setProperty('--accent', d.accent);
 
-  if (includeHero || !panel.querySelector('#sheet-body')) {
-    const p = getPrefs(d.key);
-    panel.innerHTML = `
-      <div class="sheet-grabber" id="grab" aria-hidden="true"></div>
-      <div class="sh-head">
-        <div>
-          <div class="sh-title" id="sh-title">${esc(d.name.toUpperCase())}</div>
-          <div class="sh-sub">${esc(d.zhName)} · ${esc(d.zone)}</div>
-        </div>
-        <span id="sh-state" class="state-tag ${esc(d.runState)}" style="margin-left:6px">${esc(d.runState)}</span>
-        <button class="pbtn sh-close" type="button" id="sh-close" aria-label="Close">CLOSE ✕</button>
-      </div>
-      <div id="sheet-hero" class="stage-wrap sheet-stage" style="margin-top:12px;--letterbox:${PIXEL_LAYOUT.letterbox[p.theme]}">${stageHTML(d)}</div>
-      <div id="sheet-body" class="sheet-body">${bodyHtml}</div>`;
-    observeStageWrap(panel.querySelector('#sheet-hero'));
-    const closeBtn = panel.querySelector<HTMLButtonElement>('#sh-close');
-    if (closeBtn) closeBtn.onclick = closeSheet;
-    bindDrag(panel.querySelector<HTMLElement>('#grab'), panel);
+  const needsMount =
+    forceRemount ||
+    mountedSheetKey !== key ||
+    mountedSheetLang !== lang ||
+    Boolean(d.usage) !== sheetHasTokenChart ||
+    !panel.querySelector('#sheet-body');
+
+  if (needsMount) {
+    mountSheetSkeleton(panel, currentSnapshot, d);
+    // Trigger initial values on next frame so bars glide smoothly from 0 -> target on first open
+    requestAnimationFrame(() => {
+      if (currentSnapshot && openDeptKey === key) {
+        const latest = currentSnapshot.departments.find((x) => x.key === key);
+        if (latest) patchSheetInPlace(panel, currentSnapshot, latest);
+      }
+    });
   } else {
-    const stTag = panel.querySelector('#sh-state');
-    if (stTag) {
-      stTag.className = `state-tag ${d.runState}`;
-      stTag.textContent = d.runState;
-    }
-    const body = panel.querySelector('#sheet-body');
-    if (body) body.innerHTML = bodyHtml;
+    patchSheetInPlace(panel, currentSnapshot, d);
   }
 }
 
@@ -784,7 +1232,7 @@ function openSheet(key: string, trigger?: HTMLElement | null): void {
     if (prevDept) patchSingleRoom(prevDept);
   }
   patchSingleRoom(d);
-  renderSheetContent(key, true);
+  syncSheet(key, true);
 
   const dlg = document.getElementById('sheet') as HTMLDialogElement | null;
   if (!dlg) return;
@@ -799,6 +1247,7 @@ function closeSheet(): void {
   if (!dlg || !dlg.open) return;
   const closedKey = openDeptKey;
   openDeptKey = null;
+  mountedSheetKey = null;
   if (closedKey && currentSnapshot) {
     const d = currentSnapshot.departments.find((x) => x.key === closedKey);
     if (d) patchSingleRoom(d);
@@ -862,9 +1311,23 @@ document.addEventListener('visibilitychange', () => {
 document.addEventListener('click', async (e) => {
   const target = e.target as HTMLElement;
 
-  const fBtn = target.closest<HTMLButtonElement>('[data-f]');
-  if (fBtn && fBtn.dataset.f) {
-    filterMode = fBtn.dataset.f as FilterMode;
+  const langBtn = target.closest<HTMLButtonElement>('[data-lang]');
+  if (langBtn && langBtn.dataset.lang) {
+    setLang(langBtn.dataset.lang as Lang);
+    return;
+  }
+
+  const wsOpt = target.closest<HTMLElement>('.ws-opt');
+  if (wsOpt && wsOpt.dataset.ws) {
+    selectedWorkspace = wsOpt.dataset.ws;
+    setWsMenuOpen(false);
+    renderAll();
+    return;
+  }
+
+  const sfBtn = target.closest<HTMLButtonElement>('[data-sf]');
+  if (sfBtn && sfBtn.dataset.sf) {
+    statusFilter = sfBtn.dataset.sf as StatusFilter;
     renderAll();
     return;
   }
@@ -896,7 +1359,7 @@ document.addEventListener('click', async (e) => {
     savePrefs(key);
     const d = currentSnapshot?.departments.find((x) => x.key === key);
     if (d) patchSingleRoom(d, true);
-    if (openDeptKey === key) renderSheetContent(key, true);
+    if (openDeptKey === key) syncSheet(key, false);
     return;
   }
 
@@ -909,7 +1372,7 @@ document.addEventListener('click', async (e) => {
     savePrefs(key);
     const d = currentSnapshot?.departments.find((x) => x.key === key);
     if (d) patchSingleRoom(d, true);
-    if (openDeptKey === key) renderSheetContent(key, true);
+    if (openDeptKey === key) syncSheet(key, false);
     return;
   }
 
@@ -919,10 +1382,10 @@ document.addEventListener('click', async (e) => {
     try {
       await navigator.clipboard.writeText(text);
       copyFeedback = text;
-      if (openDeptKey) renderSheetContent(openDeptKey, false);
+      if (openDeptKey) syncSheet(openDeptKey, false);
       window.setTimeout(() => {
         copyFeedback = '';
-        if (openDeptKey) renderSheetContent(openDeptKey, false);
+        if (openDeptKey) syncSheet(openDeptKey, false);
       }, 1500);
     } catch {
       // Clipboard may be restricted in sandboxed iframe.
@@ -969,12 +1432,11 @@ function applyHostContext(ctx: ReturnType<App['getHostContext']>): void {
   if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
 }
 
-// Register handlers BEFORE connect() so no host notification is missed.
 app.ontoolinput = () => {
   if (!currentSnapshot && !shellMounted) {
     const root = document.getElementById('app');
     if (root) {
-      root.innerHTML = `<div class="loading-screen"><div class="loading-orb"></div><div class="loading-title">CYBER PANTHEON OFFICE</div><div class="loading-sub">Loading pixel office telemetry…</div></div>`;
+      root.innerHTML = `<div class="loading-screen"><div class="loading-orb"></div><div class="loading-title">${esc(t().brandTitle)}</div><div class="loading-sub">${esc(t().loadingSub)}</div></div>`;
     }
   }
 };
@@ -992,13 +1454,27 @@ app.onhostcontextchanged = (ctx) => {
 };
 
 async function bootstrap(): Promise<void> {
-  const w = window as unknown as { __PREVIEW_SNAPSHOT__?: OfficeSnapshot };
+  const w = window as unknown as {
+    __PREVIEW_SNAPSHOT__?: OfficeSnapshot;
+    __PUSH_SNAPSHOT__?: (s: OfficeSnapshot) => void;
+  };
+  w.__PUSH_SNAPSHOT__ = (snap: OfficeSnapshot) => {
+    currentSnapshot = snap;
+    renderAll();
+  };
   if (w.__PREVIEW_SNAPSHOT__) {
     currentSnapshot = w.__PREVIEW_SNAPSHOT__;
     renderAll();
     const q = new URLSearchParams(location.search);
-    if (q.get('filter')) {
-      filterMode = q.get('filter') as FilterMode;
+    if (q.get('lang') === 'zh-TW' || q.get('lang') === 'en' || q.get('lang') === 'ja') {
+      setLang(q.get('lang') as Lang);
+    }
+    if (q.get('ws')) {
+      selectedWorkspace = q.get('ws')!;
+      renderAll();
+    }
+    if (q.get('sf') === 'active' || q.get('sf') === 'all') {
+      statusFilter = q.get('sf') as StatusFilter;
       renderAll();
     }
     if (q.get('open')) {

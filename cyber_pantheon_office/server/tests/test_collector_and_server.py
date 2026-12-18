@@ -263,3 +263,77 @@ def test_tools_return_structured_content(monkeypatch: pytest.MonkeyPatch) -> Non
 
     r2 = refresh_office_state()
     assert r2.structured_content == fake_snap
+
+
+def test_live_activity_probe_and_workspace_uris(tmp_path: Path) -> None:
+    import os
+    import time
+
+    db_path = tmp_path / "summaries.db"
+    con = sqlite3.connect(db_path)
+    con.execute(
+        """
+        CREATE TABLE conversation_summaries (
+            conversation_id text PRIMARY KEY,
+            title text NOT NULL DEFAULT '',
+            preview text NOT NULL DEFAULT '',
+            last_modified_time datetime NOT NULL,
+            status text NOT NULL DEFAULT '',
+            project_id text NOT NULL DEFAULT '',
+            agent_name text NOT NULL DEFAULT '',
+            parent_conversation_id text NOT NULL DEFAULT '',
+            not_fully_idle numeric NOT NULL DEFAULT 0,
+            killed numeric NOT NULL DEFAULT 0,
+            step_count integer NOT NULL DEFAULT 0,
+            workspace_uris text NOT NULL DEFAULT ''
+        )
+        """
+    )
+    old_iso = "2026-01-01 00:00:00+00:00"
+    con.executemany(
+        "INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            # Top-level with SQLite IDLE but not_fully_idle=1 -> must promote to RUNNING
+            ("d-orch", "Orchestrator", "Active turn", old_iso, "CASCADE_RUN_STATUS_IDLE", "proj-1", "", "", 1, 0, 10, '["file:///dev/VideoIdea"]'),
+            # Top-level with SQLite IDLE & not_fully_idle=0, but transcript.jsonl written just now -> must promote to RUNNING
+            ("d-video", "Video Dev", "Streaming", old_iso, "CASCADE_RUN_STATUS_IDLE", "proj-1", "", "", 0, 0, 20, '["file:///dev/VideoIdea"]'),
+            # Top-level with stale transcript -> stays IDLE
+            ("d-web", "Web Dev", "Quiet", old_iso, "CASCADE_RUN_STATUS_IDLE", "proj-1", "", "", 0, 0, 5, '["file:///dev/VideoIdea"]'),
+            # External workspace conversation -> appears in workspaces list
+            ("ext-pet", "Plugin Dev", "Pet work", old_iso, "CASCADE_RUN_STATUS_IDLE", "proj-other", "", "", 0, 0, 30, '["file:///dev/desktop_pet"]'),
+        ],
+    )
+    con.commit()
+    con.close()
+
+    # Fresh transcript for d-video (now)
+    fresh_dir = tmp_path / "d-video" / ".system_generated" / "logs"
+    fresh_dir.mkdir(parents=True)
+    (fresh_dir / "transcript.jsonl").write_text('{"input_tokens": 100, "output_tokens": 50}\n', encoding="utf-8")
+
+    # Stale transcript for d-web (60s ago)
+    stale_dir = tmp_path / "d-web" / ".system_generated" / "logs"
+    stale_dir.mkdir(parents=True)
+    stale_file = stale_dir / "transcript.jsonl"
+    stale_file.write_text('{"input_tokens": 100, "output_tokens": 50}\n', encoding="utf-8")
+    old_t = time.time() - 60.0
+    os.utime(stale_file, (old_t, old_t))
+
+    snap = collect_office_snapshot(
+        project_id="proj-1",
+        ls_address="",
+        csrf_token="",
+        summaries_db_path=db_path,
+        brain_dir=tmp_path,
+    )
+    by_key = {d["key"]: d for d in snap["departments"]}
+    assert by_key["orchestrator"]["runState"] == "RUNNING"
+    assert by_key["video-dev"]["runState"] == "RUNNING"
+    assert by_key["web-dev"]["runState"] == "IDLE"
+    assert by_key["ext-ext-pet"]["workspaceName"] == "desktop_pet"
+
+    ws_names = [w["name"] for w in snap["workspaces"]]
+    assert "VideoIdea" in ws_names
+    assert "desktop_pet" in ws_names
+    assert ws_names[0] == "VideoIdea"
+

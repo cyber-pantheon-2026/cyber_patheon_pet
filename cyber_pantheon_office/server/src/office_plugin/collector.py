@@ -17,8 +17,10 @@ from typing import Any
 import httpx
 
 DEFAULT_PROJECT_ID = "28b946e3-0e54-430a-870d-d0ced3b6240c"
+DEFAULT_WORKSPACE_NAME = "VideoIdea"
 DEFAULT_SUMMARIES_DB = Path.home() / ".gemini" / "antigravity" / "conversation_summaries.db"
 DEFAULT_BRAIN_DIR = Path.home() / ".gemini" / "antigravity" / "brain"
+LIVE_ACTIVITY_WINDOW_S = 10.0
 
 # In-memory cache: str(path) -> (mtime_ns, size, parsed_usage_or_none)
 _USAGE_CACHE: dict[str, tuple[int, int, dict[str, Any] | None]] = {}
@@ -258,6 +260,62 @@ def _list_all_children_http(
     return children
 
 
+def _parse_workspace_info(workspace_uris_raw: str | None) -> tuple[str, str]:
+    """Extract (workspaceId, workspaceName) from SQLite workspace_uris JSON string."""
+    if not workspace_uris_raw:
+        return "", ""
+    uris: list[str] = []
+    try:
+        parsed = json.loads(workspace_uris_raw)
+        if isinstance(parsed, list):
+            uris = [str(u) for u in parsed if u]
+        elif isinstance(parsed, str) and parsed:
+            uris = [parsed]
+    except json.JSONDecodeError:
+        if workspace_uris_raw.strip():
+            uris = [workspace_uris_raw.strip()]
+    if not uris:
+        return "", ""
+    first = uris[0].strip()
+    path_str = first[7:] if first.startswith("file://") else first
+    path_str = path_str.rstrip("/")
+    name = Path(path_str).name if path_str else first
+    if not name:
+        name = first
+    return name, name
+
+
+def _probe_live_activity(
+    conversation_id: str | None,
+    brain_dir: Path | None,
+    now: datetime,
+    window_s: float = LIVE_ACTIVITY_WINDOW_S,
+) -> tuple[bool, datetime | None]:
+    """Detect active disk writes (transcript/steps) so RUNNING updates even if SQLite WAL lags."""
+    if not conversation_id:
+        return False, None
+    base = brain_dir if brain_dir is not None else DEFAULT_BRAIN_DIR
+    sysgen = base / conversation_id / ".system_generated"
+    candidates = (
+        sysgen / "logs" / "transcript.jsonl",
+        sysgen / "logs" / "transcript_full.jsonl",
+        sysgen / "steps",
+    )
+    latest_mtime: float | None = None
+    for p in candidates:
+        try:
+            mt = p.stat().st_mtime
+            if latest_mtime is None or mt > latest_mtime:
+                latest_mtime = mt
+        except OSError:
+            continue
+    if latest_mtime is None:
+        return False, None
+    latest_dt = datetime.fromtimestamp(latest_mtime, tz=timezone.utc)
+    age_s = (now - latest_dt).total_seconds()
+    return (0.0 <= age_s <= window_s or age_s < 0.0), latest_dt
+
+
 def _load_from_local_sqlite(
     db_path: Path,
 ) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
@@ -272,7 +330,9 @@ def _load_from_local_sqlite(
             for row in con.execute("PRAGMA table_info(conversation_summaries)").fetchall()
         }
         has_step_count = "step_count" in cols
+        has_ws_uris = "workspace_uris" in cols
         step_sel = "step_count" if has_step_count else "NULL"
+        ws_sel = "workspace_uris" if has_ws_uris else "''"
         rows = con.execute(
             f"""
             SELECT
@@ -286,7 +346,8 @@ def _load_from_local_sqlite(
                 parent_conversation_id,
                 not_fully_idle,
                 killed,
-                {step_sel}
+                {step_sel},
+                {ws_sel}
             FROM conversation_summaries
             WHERE killed = 0
             ORDER BY last_modified_time DESC
@@ -310,10 +371,12 @@ def _load_from_local_sqlite(
         not_fully_idle,
         _killed,
         step_count,
+        ws_uris,
     ) in rows:
         raw_status = status or ""
-        if (not raw_status or "IDLE" in raw_status.upper()) and parent_id and not_fully_idle:
+        if (not raw_status or "IDLE" in raw_status.upper()) and not_fully_idle:
             raw_status = "CASCADE_RUN_STATUS_RUNNING"
+        ws_id, ws_name = _parse_workspace_info(ws_uris)
         conv_obj: dict[str, Any] = {
             "id": cid,
             "agentName": agent_name or "",
@@ -322,6 +385,8 @@ def _load_from_local_sqlite(
             "metadata": {
                 "projectId": proj_id or "",
                 "parentConversationId": parent_id or "",
+                "workspaceId": ws_id,
+                "workspaceName": ws_name,
             },
             "state": {
                 "summary": preview or "",
@@ -402,10 +467,13 @@ def _assemble_snapshot(
         nonlocal org_input_tokens, org_output_tokens, org_cache_tokens
         if conv is None:
             status_counts["OFFLINE"] += 1
+            ws_default = DEFAULT_WORKSPACE_NAME if is_canonical else ""
             return {
                 **meta,
                 "conversationId": None,
                 "projectId": resolved_project if is_canonical else "",
+                "workspaceId": ws_default,
+                "workspaceName": ws_default,
                 "inWorkspace": is_canonical,
                 "isCanonical": is_canonical,
                 "runState": "OFFLINE",
@@ -424,12 +492,24 @@ def _assemble_snapshot(
         metadata = conv.get("metadata") or {}
         conv_proj = metadata.get("projectId") or ""
         in_workspace = bool(is_canonical or conv_proj == resolved_project)
+        ws_id = (metadata.get("workspaceId") or "").strip() or (
+            DEFAULT_WORKSPACE_NAME if in_workspace else (conv_proj[:8] if conv_proj else "Other")
+        )
+        ws_name = (metadata.get("workspaceName") or "").strip() or ws_id
         state = conv.get("state") or {}
         run_state = _normalize_run_state(state.get("runState"))
-        status_counts[run_state] = status_counts.get(run_state, 0) + 1
         update_time = _to_iso_z(
             state.get("updateTime") or metadata.get("createTime")
         )
+        # Live filesystem activity probe: catches RUNNING immediately even when SQLite WAL lags
+        is_live_writing, live_dt = _probe_live_activity(cid, brain_dir, now)
+        if live_dt is not None:
+            upd_dt = _parse_iso(update_time)
+            if upd_dt is None or live_dt > upd_dt:
+                update_time = live_dt.isoformat()
+        if is_live_writing and run_state == "IDLE":
+            run_state = "RUNNING"
+        status_counts[run_state] = status_counts.get(run_state, 0) + 1
         summary = (state.get("summary") or "").strip()
         step_count = conv.get("stepCount")
         usage = read_transcript_usage(cid, brain_dir=brain_dir)
@@ -444,17 +524,24 @@ def _assemble_snapshot(
         subagent_list: list[dict[str, Any]] = []
 
         for ch in children:
+            ch_id = ch.get("id") or ""
             ch_state = ch.get("state") or {}
             ch_run = _normalize_run_state(ch_state.get("runState"))
             ch_upd = _to_iso_z(
                 ch_state.get("updateTime") or (ch.get("metadata") or {}).get("createTime")
             )
+            ch_live, ch_live_dt = _probe_live_activity(ch_id, brain_dir, now)
+            if ch_live_dt is not None:
+                ch_upd_dt = _parse_iso(ch_upd)
+                if ch_upd_dt is None or ch_live_dt > ch_upd_dt:
+                    ch_upd = ch_live_dt.isoformat()
+            if ch_live and ch_run == "IDLE":
+                ch_run = "RUNNING"
             ch_dt = _parse_iso(ch_upd)
             if ch_run in ("RUNNING", "CANCELLING"):
                 active_cnt += 1
             if ch_dt and ch_dt >= cutoff_24h:
                 recent_24h_cnt += 1
-            ch_id = ch.get("id") or ""
             subagent_list.append(
                 {
                     "id": ch_id,
@@ -504,6 +591,8 @@ def _assemble_snapshot(
             **meta,
             "conversationId": cid,
             "projectId": conv_proj,
+            "workspaceId": ws_id,
+            "workspaceName": ws_name,
             "inWorkspace": in_workspace,
             "isCanonical": is_canonical,
             "runState": run_state,
@@ -539,8 +628,8 @@ def _assemble_snapshot(
         }
         departments.append(_build_dept_record(extra_meta, extra, is_canonical=False))
 
-    # Include up to 4 most recent other-workspace conversations so ALL filter shows them cleanly.
-    for ext in external_extras[:4]:
+    # Include up to 12 most recent other-workspace conversations so workspace dropdown covers all active repos.
+    for ext in external_extras[:12]:
         label = _conversation_label(ext)
         slug = (ext.get("id") or "ext")[:8]
         ext_meta = {
@@ -556,6 +645,31 @@ def _assemble_snapshot(
 
     timeline_events.sort(key=lambda e: e.get("updateTime") or "", reverse=True)
 
+    # Aggregate detected workspaces for the press-and-hold Workspace Dropdown
+    ws_map: dict[str, dict[str, Any]] = {}
+    for d in departments:
+        wid = d.get("workspaceId") or DEFAULT_WORKSPACE_NAME
+        wname = d.get("workspaceName") or wid
+        entry = ws_map.setdefault(
+            wid,
+            {
+                "id": wid,
+                "name": wname,
+                "count": 0,
+                "runningCount": 0,
+                "isPrimary": bool(d.get("inWorkspace")),
+            },
+        )
+        entry["count"] += 1
+        if d.get("runState") in ("RUNNING", "CANCELLING") or (d.get("activeSubagents") or 0) > 0:
+            entry["runningCount"] += 1
+        if d.get("inWorkspace"):
+            entry["isPrimary"] = True
+    workspaces = sorted(
+        ws_map.values(),
+        key=lambda w: (not w["isPrimary"], -w["count"], w["name"].lower()),
+    )
+
     total_depts = len(departments)
     running_depts = status_counts.get("RUNNING", 0) + status_counts.get("CANCELLING", 0)
     online_depts = total_depts - status_counts.get("OFFLINE", 0)
@@ -563,6 +677,7 @@ def _assemble_snapshot(
     return {
         "generatedAt": now.isoformat(),
         "projectId": resolved_project,
+        "workspaces": workspaces,
         "connection": connection_info,
         "kpis": {
             "totalDepartments": total_depts,
@@ -694,6 +809,8 @@ def _offline_snapshot(ls_address: str, error: str, now: datetime) -> dict[str, A
             **{k: v for k, v in meta.items() if k != "fallbackConversationId"},
             "conversationId": None,
             "projectId": DEFAULT_PROJECT_ID,
+            "workspaceId": DEFAULT_WORKSPACE_NAME,
+            "workspaceName": DEFAULT_WORKSPACE_NAME,
             "inWorkspace": True,
             "isCanonical": True,
             "runState": "OFFLINE",
@@ -712,6 +829,15 @@ def _offline_snapshot(ls_address: str, error: str, now: datetime) -> dict[str, A
     return {
         "generatedAt": now.isoformat(),
         "projectId": DEFAULT_PROJECT_ID,
+        "workspaces": [
+            {
+                "id": DEFAULT_WORKSPACE_NAME,
+                "name": DEFAULT_WORKSPACE_NAME,
+                "count": len(departments),
+                "runningCount": 0,
+                "isPrimary": True,
+            }
+        ],
         "connection": {
             "connected": False,
             "source": "offline",
