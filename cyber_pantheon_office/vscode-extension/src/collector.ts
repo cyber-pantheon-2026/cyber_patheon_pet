@@ -9,7 +9,7 @@ import type {
   WorkspaceInfo,
 } from './types';
 
-export const EXTENSION_VERSION = '2.4.0';
+export const EXTENSION_VERSION = '2.4.1';
 const LIVE_ACTIVITY_WINDOW_MS = 10_000;
 const MAX_PRIMARY_DEPTS = 16;
 const MAX_OTHER_DEPTS = 12;
@@ -1024,7 +1024,7 @@ export function buildDemoSnapshot(now: Date = new Date()): OfficeSnapshot {
           runState: 'IDLE',
           updateTime: isoAgo(920),
           stepCount: 8,
-          summary: 'Prepared semantic version notes for v2.4.0.',
+          summary: 'Prepared semantic version notes for v2.4.1.',
           usage: {
             inputTokens: 15_400,
             outputTokens: 2_050,

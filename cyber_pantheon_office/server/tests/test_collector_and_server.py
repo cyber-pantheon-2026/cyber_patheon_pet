@@ -105,7 +105,7 @@ def test_collector_maps_8_departments_subagents_and_filters(tmp_path) -> None:
 
     assert snap["connection"]["connected"] is True
     assert snap["pluginVersion"] == PLUGIN_VERSION
-    assert PLUGIN_VERSION == "2.4.0"
+    assert PLUGIN_VERSION == "2.4.1"
     # 8 canonical + 1 external workspace conversation
     assert snap["kpis"]["totalDepartments"] == 9
     assert snap["kpis"]["runningDepartments"] == 1
@@ -233,7 +233,7 @@ def test_collector_local_sqlite_with_tokens_and_step_count(tmp_path) -> None:
     )
     assert snap["connection"]["connected"] is True
     assert snap["pluginVersion"] == PLUGIN_VERSION
-    assert PLUGIN_VERSION == "2.4.0"
+    assert PLUGIN_VERSION == "2.4.1"
     assert snap["connection"]["source"] == "local_sqlite"
     assert snap["kpis"]["totalDepartments"] == 8
     assert snap["kpis"]["totalInputTokens"] == 5000
@@ -275,7 +275,7 @@ def test_mcp_app_metadata_and_entrypoints() -> None:
 def test_tools_return_structured_content_and_json_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_snap = {
         "generatedAt": "2026-12-18T00:00:00+00:00",
-        "pluginVersion": "2.4.0",
+        "pluginVersion": "2.4.1",
         "projectId": "proj-1",
         "connection": {"connected": True, "source": "local_sqlite", "lsAddress": "local:db", "error": None},
         "kpis": {

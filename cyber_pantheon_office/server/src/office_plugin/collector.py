@@ -43,7 +43,7 @@ def _read_plugin_version() -> str:
                 return ver
         except (OSError, json.JSONDecodeError):
             continue
-    return "2.4.0"
+    return "2.4.1"
 
 
 PLUGIN_VERSION = _read_plugin_version()

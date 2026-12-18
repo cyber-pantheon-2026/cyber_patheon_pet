@@ -1,4 +1,4 @@
-# Cyber Pantheon Office — Pixel Office Simulation (`v2.4.0`)
+# Cyber Pantheon Office — Pixel Office Simulation (`v2.4.1`)
 
 > A universal, cross-platform 2D pixel-art virtual office extension for **Antigravity IDE** & **VS Code**.
 > Watch your AI conversations & subagents type, think, and idle in real time with **Q-chibi pixel sprites**, **2-layer token telemetry modals**, **direct Jump-to-Chat**, **editable room subtitles & descriptions**, **swappable room themes & decor**, **press-and-hold workspace switching**, **EN / 繁中 / 日本語** UI, and **interactive Demo Mode** — built in pure TypeScript with **zero Python** and **zero native addons**.
@@ -8,17 +8,17 @@
 ## Preview
 
 ### Live Pixel Office Floorplan & Real-Time Agent Animations
-![Cyber Pantheon Office Floorplan](media/previews/preview-floorplan.png)
+![Cyber Pantheon Office Floorplan](https://raw.githubusercontent.com/cyber-pantheon-2026/cyber_patheon_plugin/main/cyber_pantheon_office/assets/previews/preview-floorplan.png)
 
 ### 2-Layer Zero-Flash Telemetry Modals (Department → Subagent Analytics + Jump-to-Chat)
 | Layer 1 — Department Modal (`Open Chat ↗` + Clickable Subagents) | Layer 2 — Stacked Subagent Detail Modal (Independent Token Charts) |
 | :---: | :---: |
-| ![Layer 1 Department Modal](media/previews/preview-modal.png) | ![Layer 2 Subagent Analytics Modal](media/previews/preview-subagent-modal.png) |
+| ![Layer 1 Department Modal](https://raw.githubusercontent.com/cyber-pantheon-2026/cyber_patheon_plugin/main/cyber_pantheon_office/assets/previews/preview-modal.png) | ![Layer 2 Subagent Analytics Modal](https://raw.githubusercontent.com/cyber-pantheon-2026/cyber_patheon_plugin/main/cyber_pantheon_office/assets/previews/preview-subagent-modal.png) |
 
 ### Press-and-Hold Workspace Switcher & Swappable Room Themes
 | Press-and-Hold Workspace Dropdown | Room Themes & Decor (`Cozy Wood` / `Cyber Violet` / `Midnight Neon`) |
 | :---: | :---: |
-| ![Workspace Dropdown](media/previews/preview-workspace-dropdown.png) | ![Room Themes](media/previews/preview-themes.png) |
+| ![Workspace Dropdown](https://raw.githubusercontent.com/cyber-pantheon-2026/cyber_patheon_plugin/main/cyber_pantheon_office/assets/previews/preview-workspace-dropdown.png) | ![Room Themes](https://raw.githubusercontent.com/cyber-pantheon-2026/cyber_patheon_plugin/main/cyber_pantheon_office/assets/previews/preview-themes.png) |
 
 ---
 
