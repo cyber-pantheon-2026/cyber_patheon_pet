@@ -1,7 +1,7 @@
-# 🏢 Cyber Pantheon Office — Pixel Office Simulation (`v2.3.0`)
+# 🏢 Cyber Pantheon Office — Pixel Office Simulation (`v2.4.0`)
 
-> A live 2D pixel-art virtual office MCP App plugin for **Google Antigravity** (Side Pane & Full-Page Sidebar).
-> Watch your AI departments & subagents type, think, and idle in real time with **Q-chibi pixel sprites**, **zero-token self-healing live refresh**, **2-layer Department & Subagent token analytics modals**, **one-click Jump-to-Chat links**, **swappable room themes & decor**, **press-and-hold workspace switching**, and full **English / 繁體中文 / 日本語** UI!
+> A live 2D pixel-art virtual office available as BOTH a **Universal Cross-Platform Open VSX Extension (`.vsix`, zero Python)** for **Antigravity IDE & VS Code** AND a native **Google Antigravity MCP App** (Side Pane & Full-Page Sidebar).
+> Watch any AI workspace's departments & subagents type, think, and idle in real time with **Q-chibi pixel sprites**, **zero-token self-healing live refresh**, **auto-inferred & user-editable department subtitles/descriptions**, **2-layer Department & Subagent token analytics modals**, **direct Jump-to-Chat**, **interactive Demo Mode**, **swappable room themes & decor**, **press-and-hold workspace switching**, and full **English / 繁體中文 / 日本語** UI!
 >
 > 🔗 **GitHub Monorepo**: https://github.com/cyber-pantheon-2026/cyber_patheon_plugin (under `cyber_pantheon_office/`)
 
@@ -28,21 +28,22 @@
 
 ## 📦 Quick Installation
 
-### Prerequisites
-- **Node.js** 18+ (for building from source; pre-built `dist/app.html` is also included in release zips)
-- **uv** (`https://docs.astral.sh/uv/`) + Python 3.11+ (for the local MCP App server)
+### Option A: Open VSX / VS Code Universal Extension (`.vsix`, Zero Python — Linux / macOS / Windows)
+Install **`cyber-pantheon-2026.cyber-pantheon-office`** from Open VSX or install `cyber-pantheon-office-2.4.0.vsix` from [GitHub Releases](https://github.com/cyber-pantheon-2026/cyber_patheon_plugin/releases/tag/office-v2.4.0):
+- Works out of the box with **zero Python / `uv` dependencies** (pure TypeScript + `node:sqlite` / `sql.js` WASM).
+- Automatically discovers any local Antigravity workspaces, conversations, and subagents — or launches an interactive **Demo Mode** if no local Antigravity database exists yet.
 
-### Option A: One-Command Install from Source (Recommended)
+### Option B: Google Antigravity MCP App Plugin (From Source)
 ```bash
 git clone https://github.com/cyber-pantheon-2026/cyber_patheon_plugin.git
 cd cyber_patheon_plugin
 bash cyber_pantheon_office/install.sh
 ```
 
-### Option B: Install from GitHub Release Bundle (`.zip`)
-Download `cyber-pantheon-office-v2.3.0.zip` from [GitHub Releases](https://github.com/cyber-pantheon-2026/cyber_patheon_plugin/releases), unzip into `~/.gemini/config/plugins/cyber-pantheon-office/`, and sync the isolated server environment:
+### Option C: Google Antigravity MCP App Bundle (`.zip`)
+Download `cyber-pantheon-office-v2.4.0.zip` from [GitHub Releases](https://github.com/cyber-pantheon-2026/cyber_patheon_plugin/releases/tag/office-v2.4.0), unzip into `~/.gemini/config/plugins/cyber-pantheon-office/`, and sync the isolated server environment:
 ```bash
-unzip cyber-pantheon-office-v2.3.0.zip -d ~/.gemini/config/plugins/cyber-pantheon-office
+unzip cyber-pantheon-office-v2.4.0.zip -d ~/.gemini/config/plugins/cyber-pantheon-office
 uv sync --frozen --no-dev --project ~/.gemini/config/plugins/cyber-pantheon-office/server
 ```
 
