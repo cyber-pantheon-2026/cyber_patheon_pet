@@ -14,6 +14,7 @@ from office_plugin.collector import (
     PLUGIN_VERSION,
     _PROBE_CACHE,
     _SWARM_PARKED_CACHE,
+    _infer_dept_metadata,
     _is_swarm_member_parked,
     _probe_transcript_activity,
     collect_office_snapshot,
@@ -104,7 +105,7 @@ def test_collector_maps_8_departments_subagents_and_filters(tmp_path) -> None:
 
     assert snap["connection"]["connected"] is True
     assert snap["pluginVersion"] == PLUGIN_VERSION
-    assert PLUGIN_VERSION == "2.3.0"
+    assert PLUGIN_VERSION == "2.4.0"
     # 8 canonical + 1 external workspace conversation
     assert snap["kpis"]["totalDepartments"] == 9
     assert snap["kpis"]["runningDepartments"] == 1
@@ -120,9 +121,14 @@ def test_collector_maps_8_departments_subagents_and_filters(tmp_path) -> None:
     assert by_key["plugin-dev"]["conversationId"] == "47358ded-72cd-475c-a393-992aaa87d1f9"
     assert by_key["plugin-dev"]["isCanonical"] is True
     assert by_key["web-dev"]["runState"] == "OFFLINE"
+    assert by_key["web-dev"]["transcriptPath"] is None
     ext_depts = [d for d in snap["departments"] if not d["inWorkspace"]]
     assert len(ext_depts) == 1
     assert ext_depts[0]["name"] == "Pet Plugin Dev"
+    assert ext_depts[0]["zhName"] == "Plugin Workshop"
+    assert ext_depts[0]["zone"] == "Plugin Workshop"
+    assert ext_depts[0]["role"] == "Pet"
+    assert ext_depts[0]["transcriptPath"] is None
 
 
 def test_collector_graceful_offline_fallback(tmp_path) -> None:
@@ -144,6 +150,7 @@ def test_collector_graceful_offline_fallback(tmp_path) -> None:
     assert snap["kpis"]["totalDepartments"] == 8
     assert snap["kpis"]["offlineDepartments"] == 8
     assert snap["kpis"]["runningDepartments"] == 0
+    assert all(d["transcriptPath"] is None for d in snap["departments"])
 
 
 def test_real_transcript_token_telemetry_and_no_fabrication(tmp_path) -> None:
@@ -226,7 +233,7 @@ def test_collector_local_sqlite_with_tokens_and_step_count(tmp_path) -> None:
     )
     assert snap["connection"]["connected"] is True
     assert snap["pluginVersion"] == PLUGIN_VERSION
-    assert PLUGIN_VERSION == "2.3.0"
+    assert PLUGIN_VERSION == "2.4.0"
     assert snap["connection"]["source"] == "local_sqlite"
     assert snap["kpis"]["totalDepartments"] == 8
     assert snap["kpis"]["totalInputTokens"] == 5000
@@ -236,7 +243,10 @@ def test_collector_local_sqlite_with_tokens_and_step_count(tmp_path) -> None:
     by_key = {d["key"]: d for d in snap["departments"]}
     assert by_key["tech-support"]["stepCount"] == 350
     assert by_key["tech-support"]["usage"]["totalTokens"] == 5400
+    assert by_key["tech-support"]["transcriptPath"] == str(log_dir / "transcript.jsonl")
     assert by_key["orchestrator"]["usage"] is None
+    assert by_key["orchestrator"]["transcriptPath"] is None
+    assert by_key["web-dev"]["transcriptPath"] is None
     assert by_key["game-artist"]["conversationId"] == "b70398a6-265d-4a19-9746-384722bf4441"
 
 
@@ -265,7 +275,7 @@ def test_mcp_app_metadata_and_entrypoints() -> None:
 def test_tools_return_structured_content_and_json_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_snap = {
         "generatedAt": "2026-12-18T00:00:00+00:00",
-        "pluginVersion": "2.3.0",
+        "pluginVersion": "2.4.0",
         "projectId": "proj-1",
         "connection": {"connected": True, "source": "local_sqlite", "lsAddress": "local:db", "error": None},
         "kpis": {
@@ -567,10 +577,13 @@ def test_subagent_summary_usage_and_top12_telemetry_cap(tmp_path, monkeypatch: p
     assert orch["subagents"][0]["id"] == "sub-worker-14"
     assert orch["subagents"][-1]["id"] == "sub-worker-03"
 
-    # Top subagent has real usage + truncated 240-char summary
+    # Top subagent has real usage + truncated 240-char summary + real transcriptPath
     first = orch["subagents"][0]
     assert len(first["summary"]) == 240
     assert first["summary"].startswith("Task summary #14")
+    assert first["transcriptPath"] == str(
+        tmp_path / "sub-worker-14" / ".system_generated" / "logs" / "transcript.jsonl"
+    )
     assert first["usage"] == {
         "inputTokens": 1200,
         "outputTokens": 300,
@@ -580,11 +593,13 @@ def test_subagent_summary_usage_and_top12_telemetry_cap(tmp_path, monkeypatch: p
         "model": "gemini-4-neon-high",
     }
 
-    # Subagent without transcript has usage=None (never fabricated)
+    # Subagent without transcript has usage=None and transcriptPath=None (never fabricated)
     second = orch["subagents"][1]
     assert second["id"] == "sub-worker-13"
     assert second["usage"] is None
+    assert second["transcriptPath"] is None
     assert second["summary"].startswith("Task summary #13")
+    assert orch["transcriptPath"] is None
 
     # Hidden subagents outside top 12 were never parsed for token usage
     assert "sub-worker-00" not in read_ids
@@ -683,6 +698,136 @@ def test_probe_cache_and_swarm_parked_cache(tmp_path, monkeypatch: pytest.Monkey
     )
     assert _is_swarm_member_parked(cid, tmp_path) is False
     assert json_loads_calls == 2
+
+
+@pytest.mark.parametrize(
+    ("title", "expected_zone"),
+    [
+        ("VSCode Extension Packaging", "Plugin Workshop"),
+        ("MCP Plugin Bridge", "Plugin Workshop"),
+        ("Homepage Frontend Redesign", "Frontend Lab"),
+        ("Marketing Site Revamp", "Frontend Lab"),
+        ("Mini Arcade Runner", "Arcade Forge"),
+        ("Boss Game Loop", "Arcade Forge"),
+        ("Sprite Sheet Cleanup", "Art Atelier"),
+        ("UI Art & Design Direction", "Art Atelier"),
+        ("OP MV Storyboard Cut", "Studio Wing"),
+        ("Media Pipeline Encoder", "Studio Wing"),
+        ("Docker Deploy Support", "Ops & Infra"),
+        ("Infra Ops Automation", "Ops & Infra"),
+        ("Community PR Dispatch", "Comms Desk"),
+        ("Mail & Chat Triage", "Comms Desk"),
+        ("End-to-End QA Suite", "QA Lab"),
+        ("Regression Test Harness", "QA Lab"),
+        ("Architecture Docs & Plan", "Design Studio"),
+    ],
+)
+def test_infer_dept_metadata_title_keywords(title: str, expected_zone: str) -> None:
+    meta = _infer_dept_metadata(title, "SomeRepo", "  Real preview text\nwith details  ", is_external=True)
+    assert meta["zhName"] == expected_zone
+    assert meta["zone"] == expected_zone
+    assert meta["role"] == "Real preview text with details"
+
+
+def test_infer_dept_metadata_fallbacks_and_summary_handling() -> None:
+    # No false-positive substring matches ("start" != "art", "improve" != "pr", "loops" != "ops")
+    m_ws = _infer_dept_metadata("Start & Improve Loops", "MyCoolRepo", "", is_external=True)
+    assert m_ws["zhName"] == "MyCoolRepo"
+    assert m_ws["zone"] == "Workspace Lab"
+    assert m_ws["role"] == "Active conversation in MyCoolRepo"
+
+    # Fallback with empty workspace name uses Project Annex (internal) / Workspace Lab (external)
+    m_internal = _infer_dept_metadata("Scratchpad", "", "   ", is_external=False)
+    assert m_internal["zhName"] == "Project Annex"
+    assert m_internal["zone"] == "Project Annex"
+    assert "workspace" in m_internal["role"].lower()
+
+    m_external = _infer_dept_metadata("Scratchpad", "Other", "N/A", is_external=True)
+    assert m_external["zhName"] == "Workspace Lab"
+    assert m_external["zone"] == "Workspace Lab"
+
+    # Real preview text overrides generic fallback even when no keyword matches
+    m_real = _infer_dept_metadata("Daily Sync", "Alpha", "Reviewing release checklist for v2.4", is_external=False)
+    assert m_real["zhName"] == "Alpha"
+    assert m_real["zone"] == "Project Annex"
+    assert m_real["role"] == "Reviewing release checklist for v2.4"
+
+    # Very long summary is trimmed cleanly to <= 140 chars with ellipsis
+    long_summary = "A" * 200
+    m_long = _infer_dept_metadata("Plugin Helper", "Alpha", long_summary, is_external=False)
+    assert len(m_long["role"]) == 140
+    assert m_long["role"].endswith("…")
+
+
+def test_discovered_conversations_metadata_and_transcript_paths(tmp_path) -> None:
+    now_iso = datetime.now(timezone.utc).isoformat()
+    top = [
+        {
+            "id": "extra-qa-1111",
+            "annotations": {"title": "Smoke QA Runner"},
+            "metadata": {"projectId": "proj-1", "workspaceId": "VideoIdea", "workspaceName": "VideoIdea"},
+            "state": {"runState": "RUN_STATE_IDLE", "updateTime": now_iso, "summary": "Verifying v2.4 parity"},
+        },
+        {
+            "id": "ext-plain-2222",
+            "annotations": {"title": "Weekly Notes"},
+            "metadata": {"projectId": "other-proj", "workspaceId": "side_project", "workspaceName": "side_project"},
+            "state": {"runState": "RUN_STATE_IDLE", "updateTime": now_iso, "summary": ""},
+        },
+    ]
+    children = {
+        "extra-qa-1111": [
+            {
+                "id": "sub-has-log",
+                "annotations": {"title": "verifier"},
+                "state": {"runState": "RUN_STATE_IDLE", "updateTime": now_iso, "summary": "Checked logs"},
+            },
+            {
+                "id": "sub-no-log",
+                "annotations": {"title": "helper"},
+                "state": {"runState": "RUN_STATE_IDLE", "updateTime": now_iso, "summary": "No log yet"},
+            },
+        ]
+    }
+
+    # Write real transcript.jsonl for extra-qa-1111 and sub-has-log only
+    for cid in ("extra-qa-1111", "sub-has-log"):
+        ldir = tmp_path / cid / ".system_generated" / "logs"
+        ldir.mkdir(parents=True)
+        (ldir / "transcript.jsonl").write_text(
+            json.dumps({"type": "PLANNER_RESPONSE", "status": "DONE", "content": "ok"}) + "\n",
+            encoding="utf-8",
+        )
+
+    with httpx.Client(transport=_mock_transport(top, children)) as client:
+        snap = collect_office_snapshot(
+            project_id="proj-1",
+            ls_address="localhost:9999",
+            csrf_token="test-token",
+            http_client=client,
+            brain_dir=tmp_path,
+        )
+
+    by_key = {d["key"]: d for d in snap["departments"]}
+    qa_dept = by_key["extra-extra-qa"]
+    assert qa_dept["zhName"] == "QA Lab"
+    assert qa_dept["zone"] == "QA Lab"
+    assert qa_dept["role"] == "Verifying v2.4 parity"
+    assert qa_dept["transcriptPath"] == str(
+        tmp_path / "extra-qa-1111" / ".system_generated" / "logs" / "transcript.jsonl"
+    )
+    subs_by_id = {s["id"]: s for s in qa_dept["subagents"]}
+    assert subs_by_id["sub-has-log"]["transcriptPath"] == str(
+        tmp_path / "sub-has-log" / ".system_generated" / "logs" / "transcript.jsonl"
+    )
+    assert subs_by_id["sub-no-log"]["transcriptPath"] is None
+
+    ext_dept = by_key["ext-ext-plai"]
+    assert ext_dept["zhName"] == "side_project"
+    assert ext_dept["zone"] == "Workspace Lab"
+    assert ext_dept["role"] == "Active conversation in side_project"
+    assert ext_dept["transcriptPath"] is None
+
 
 
 

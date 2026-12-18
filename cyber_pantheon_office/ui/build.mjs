@@ -90,3 +90,13 @@ const outFile = path.join(outDir, 'app.html');
 fs.writeFileSync(outFile, html, 'utf8');
 const kb = (Buffer.byteLength(html, 'utf8') / 1024).toFixed(1);
 console.log(`Built ${outFile} (${kb} KB) | themes=${themes.join(',')} | chars=${Object.keys(chars).join(',')}`);
+
+// 4. Mirror built single-file bundle into ../vscode-extension/media/app.html if extension folder exists
+const vscodeExtDir = path.join(pluginRoot, 'vscode-extension');
+const vscodeMediaDir = path.join(vscodeExtDir, 'media');
+if (fs.existsSync(vscodeExtDir)) {
+  fs.mkdirSync(vscodeMediaDir, { recursive: true });
+  const vscodeOutFile = path.join(vscodeMediaDir, 'app.html');
+  fs.copyFileSync(outFile, vscodeOutFile);
+  console.log(`Synced ${vscodeOutFile} (${kb} KB)`);
+}

@@ -12,6 +12,9 @@ export interface Dict {
   brandSubPrefix: string;
   zeroToken: string;
   live: string;
+  demo: string;
+  demoBanner: string;
+  dismiss: string;
   retrying: string;
   offline: string;
   upd: string;
@@ -38,9 +41,18 @@ export interface Dict {
   back: string;
   openDeptChat: string;
   openSubChat: string;
+  openingChat: string;
   openedChat: string;
+  openedLog: string;
   copiedLink: string;
   copyFailed: string;
+  editDept: string;
+  subtitleLabel: string;
+  descriptionLabel: string;
+  customBadge: string;
+  saveBtn: string;
+  cancelBtn: string;
+  resetAutoBtn: string;
   inspectSubagent: string;
   subagentDetails: string;
   parentDept: string;
@@ -112,6 +124,9 @@ export const I18N: Record<Lang, Dict> = {
     brandSubPrefix: '星界萬神殿像素辦公室',
     zeroToken: '零 Token 即時輪詢',
     live: '連線中',
+    demo: '展示模式',
+    demoBanner: '展示模式 — 尚未偵測到本地 Antigravity 資料庫，啟動 Antigravity 後將自動切換為即時遙測。',
+    dismiss: '關閉提示',
     retrying: '重連中',
     offline: '離線',
     upd: '更新',
@@ -154,9 +169,18 @@ export const I18N: Record<Lang, Dict> = {
     back: '← 返回',
     openDeptChat: '前往部門對話',
     openSubChat: '前往子代理對話',
+    openingChat: '開啟中…',
     openedChat: '已開啟！',
+    openedLog: '已開啟紀錄！',
     copiedLink: '已複製連結！',
     copyFailed: '無法複製',
+    editDept: '✎ 編輯',
+    subtitleLabel: '副標題',
+    descriptionLabel: '部門描述',
+    customBadge: '自訂',
+    saveBtn: '儲存',
+    cancelBtn: '取消',
+    resetAutoBtn: '重設為自動',
     inspectSubagent: '檢視子代理詳細分析',
     subagentDetails: '子代理資訊',
     parentDept: '所屬部門',
@@ -275,6 +299,9 @@ export const I18N: Record<Lang, Dict> = {
     brandSubPrefix: 'Pixel Office Simulation',
     zeroToken: 'Zero Token Refresh',
     live: 'LIVE',
+    demo: 'DEMO',
+    demoBanner: 'Demo Mode — No local Antigravity database detected yet. Live telemetry will activate automatically once Antigravity runs.',
+    dismiss: 'Dismiss',
     retrying: 'RETRY',
     offline: 'OFFLINE',
     upd: 'UPD',
@@ -317,9 +344,18 @@ export const I18N: Record<Lang, Dict> = {
     back: '← Back',
     openDeptChat: 'Open Chat',
     openSubChat: 'Open Subagent Chat',
+    openingChat: 'OPENING…',
     openedChat: 'OPENED!',
+    openedLog: 'OPENED LOG!',
     copiedLink: 'COPIED LINK!',
     copyFailed: 'COPY FAILED',
+    editDept: '✎ Edit',
+    subtitleLabel: 'SUBTITLE',
+    descriptionLabel: 'DESCRIPTION',
+    customBadge: 'CUSTOM',
+    saveBtn: 'Save',
+    cancelBtn: 'Cancel',
+    resetAutoBtn: 'Reset to Auto',
     inspectSubagent: 'Inspect subagent analytics',
     subagentDetails: 'SUBAGENT DETAILS',
     parentDept: 'PARENT DEPT',
@@ -438,6 +474,9 @@ export const I18N: Record<Lang, Dict> = {
     brandSubPrefix: '星界パンテオン・ピクセルオフィス',
     zeroToken: 'ゼロトークン自動更新',
     live: '接続中',
+    demo: 'デモ',
+    demoBanner: 'デモモード — ローカルの Antigravity DB が見つかりません。Antigravity 起動後に自動でリアルタイム計測へ切り替わります。',
+    dismiss: '閉じる',
     retrying: '再接続',
     offline: 'オフライン',
     upd: '更新',
@@ -480,9 +519,18 @@ export const I18N: Record<Lang, Dict> = {
     back: '← 戻る',
     openDeptChat: 'チャットを開く',
     openSubChat: 'サブエージェント会話',
+    openingChat: '開いています…',
     openedChat: '開きました！',
+    openedLog: 'ログを開きました！',
     copiedLink: 'リンクをコピー！',
     copyFailed: 'コピー失敗',
+    editDept: '✎ 編集',
+    subtitleLabel: 'サブタイトル',
+    descriptionLabel: '説明',
+    customBadge: 'カスタム',
+    saveBtn: '保存',
+    cancelBtn: 'キャンセル',
+    resetAutoBtn: '自動に戻す',
     inspectSubagent: 'サブエージェント詳細を表示',
     subagentDetails: 'サブエージェント詳細',
     parentDept: '所属部門',

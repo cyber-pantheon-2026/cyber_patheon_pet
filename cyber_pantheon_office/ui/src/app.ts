@@ -28,9 +28,21 @@ interface SubagentInfo {
   stepCount?: number | null;
   summary?: string;
   usage?: TokenUsage | null;
+  transcriptPath?: string | null;
 }
 
 type RefreshTransport = 'tool_refresh' | 'resource_state' | 'tool_open';
+
+interface DeptOverride {
+  subtitle?: string;
+  description?: string;
+}
+
+interface VsCodeApi {
+  postMessage(message: unknown): void;
+  getState?(): unknown;
+  setState?(state: unknown): void;
+}
 
 interface WorkspaceInfo {
   id: string;
@@ -60,6 +72,7 @@ interface DepartmentInfo {
   summary: string;
   stepCount?: number | null;
   usage?: TokenUsage | null;
+  transcriptPath?: string | null;
   activeSubagents: number;
   totalSubagents: number;
   recent24hSubagents: number;
@@ -73,7 +86,7 @@ interface OfficeSnapshot {
   workspaces?: WorkspaceInfo[];
   connection: {
     connected: boolean;
-    source?: 'conversation_service' | 'local_sqlite' | 'offline' | string;
+    source?: 'conversation_service' | 'local_sqlite' | 'demo' | 'offline' | string;
     lsAddress: string;
     error: string | null;
   };
@@ -164,6 +177,8 @@ let selectedWorkspace: string | null = null; // null => auto-pick primary worksp
 let statusFilter: StatusFilter = 'all';
 let openDeptKey: string | null = null;
 let openSubId: string | null = null;
+let editingDeptKey: string | null = null;
+let demoBannerDismissed = false;
 let autoRefreshSec: 0 | 5 | 10 = 5;
 let refreshTimer: number | null = null;
 let watchdogTimer: number | null = null;
@@ -197,7 +212,20 @@ let mountedSubHasUsage = false;
 let subShareBarKeysSig = '';
 
 // Transient button flash states (survives 5s auto-refresh ticks)
-const chatBtnFlashes = new Map<string, { label: string; cls: string; timer: number }>();
+const chatBtnFlashes = new Map<string, { label: string; cls: string; timer: number; tooltip?: string }>();
+
+// VS Code Webview dual-host bridge state
+const vscodeApi: VsCodeApi | null =
+  typeof (globalThis as unknown as { acquireVsCodeApi?: () => VsCodeApi }).acquireVsCodeApi === 'function'
+    ? (globalThis as unknown as { acquireVsCodeApi: () => VsCodeApi }).acquireVsCodeApi()
+    : null;
+let vsBridgeBound = false;
+let vsReqSeq = 0;
+const pendingVsRefreshes = new Map<
+  string,
+  { resolve: (snap: OfficeSnapshot) => void; reject: (err: Error) => void; timer: number }
+>();
+const pendingOpenChatBtns = new Map<string, string>();
 
 // Press-and-hold Workspace Dropdown state
 let wsMenuOpen = false;
@@ -211,6 +239,7 @@ const lerpRafs = new Map<string, number>();
 const roomNodes = new Map<string, HTMLElement>();
 const roomSigs = new Map<string, string>();
 const prefsMem: Record<string, RoomPrefs> = {};
+const deptOverridesMem: Record<string, DeptOverride | null> = {};
 
 const app = new App({ name: 'Cyber Pantheon Office', version: PLUGIN_VERSION }, {});
 
@@ -224,13 +253,16 @@ function loadSavedLang(): Lang {
   return 'en';
 }
 
-function setLang(next: Lang): void {
+function setLang(next: Lang, syncToHost = true): void {
   if (lang === next) return;
   lang = next;
   try {
     localStorage.setItem('cp-office:lang', next);
   } catch {
     // Ignore storage denial.
+  }
+  if (syncToHost && vscodeApi) {
+    vscodeApi.postMessage({ type: 'saveLang', lang: next });
   }
   if (currentSnapshot) {
     renderAll();
@@ -311,14 +343,69 @@ function lerpNumber(
   lerpRafs.set(key, requestAnimationFrame(step));
 }
 
-function deptLocalized(d: DepartmentInfo) {
+function normalizeDeptOverride(ov: Partial<DeptOverride> | null | undefined): DeptOverride | null {
+  if (!ov || typeof ov !== 'object') return null;
+  const subtitle = typeof ov.subtitle === 'string' ? ov.subtitle.trim() : '';
+  const description = typeof ov.description === 'string' ? ov.description.trim() : '';
+  if (!subtitle && !description) return null;
+  const res: DeptOverride = {};
+  if (subtitle) res.subtitle = subtitle;
+  if (description) res.description = description;
+  return res;
+}
+
+function getDeptOverride(key: string): DeptOverride | null {
+  if (key in deptOverridesMem) return deptOverridesMem[key];
+  let saved: Partial<DeptOverride> | null = null;
+  try {
+    const raw = localStorage.getItem('cp-office:dept-override:' + key);
+    if (raw) saved = JSON.parse(raw) as Partial<DeptOverride>;
+  } catch {
+    // Sandboxed iframe may deny localStorage; fall back to in-memory map.
+  }
+  const normalized = normalizeDeptOverride(saved);
+  deptOverridesMem[key] = normalized;
+  return normalized;
+}
+
+function saveDeptOverride(key: string, override: DeptOverride | null, syncToHost = true): void {
+  const normalized = normalizeDeptOverride(override);
+  deptOverridesMem[key] = normalized;
+  try {
+    const storageKey = 'cp-office:dept-override:' + key;
+    if (normalized) {
+      localStorage.setItem(storageKey, JSON.stringify(normalized));
+    } else {
+      localStorage.removeItem(storageKey);
+    }
+  } catch {
+    // Ignore storage denial gracefully.
+  }
+  if (syncToHost && vscodeApi) {
+    vscodeApi.postMessage({ type: 'saveDeptOverride', key, override: normalized });
+  }
+}
+
+function deptAutoLocalized(d: DepartmentInfo) {
   const tr = t().depts[d.key];
   if (tr) return tr;
   return {
     name: d.name.toUpperCase(),
-    sub: d.workspaceName || d.zhName,
-    zone: d.zone,
-    role: d.role,
+    sub: d.zhName || d.workspaceName || d.key,
+    zone: d.zone || d.workspaceName || '',
+    role: d.role || '',
+  };
+}
+
+function deptLocalized(d: DepartmentInfo) {
+  const base = deptAutoLocalized(d);
+  const ov = getDeptOverride(d.key);
+  if (!ov) return base;
+  return {
+    name: base.name,
+    sub: ov.subtitle || base.sub,
+    zone: base.zone,
+    role: ov.description || base.role,
   };
 }
 
@@ -340,11 +427,14 @@ function getPrefs(key: string): RoomPrefs {
   return prefsMem[key];
 }
 
-function savePrefs(key: string): void {
+function savePrefs(key: string, syncToHost = true): void {
   try {
     localStorage.setItem('cp-office:room:' + key, JSON.stringify(prefsMem[key]));
   } catch {
     // Ignore storage denial gracefully.
+  }
+  if (syncToHost && vscodeApi && prefsMem[key]) {
+    vscodeApi.postMessage({ type: 'saveRoomPrefs', key, prefs: prefsMem[key] });
   }
 }
 
@@ -413,23 +503,47 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
+function toFileUri(filePath: string): string {
+  if (filePath.startsWith('file://')) return filePath;
+  const normalized = filePath.replace(/\\/g, '/');
+  const encoded = normalized
+    .split('/')
+    .map((seg, i) => (i === 0 && /^[A-Za-z]:$/.test(seg) ? seg : encodeURIComponent(seg)))
+    .join('/');
+  return encoded.startsWith('/') ? `file://${encoded}` : `file:///${encoded}`;
+}
+
 function applyChatBtnState(btn: HTMLElement | null, defaultLabel: string): void {
   if (!btn) return;
   const flash = btn.id ? chatBtnFlashes.get(btn.id) : undefined;
-  btn.classList.remove('is-success', 'is-copied', 'is-warn');
+  btn.classList.remove('is-success', 'is-copied', 'is-warn', 'is-pending');
   if (flash) {
     btn.textContent = flash.label;
     btn.classList.add(flash.cls);
+    if (flash.tooltip !== undefined) {
+      btn.title = flash.tooltip;
+      btn.dataset.flashTip = '1';
+    }
   } else {
     const desiredHtml = `${esc(defaultLabel)}<span class="btn-ico" aria-hidden="true">↗</span>`;
     if (btn.innerHTML !== desiredHtml) {
       btn.innerHTML = desiredHtml;
     }
+    if (btn.dataset.flashTip) {
+      btn.removeAttribute('title');
+      delete btn.dataset.flashTip;
+    }
   }
 }
 
-function flashChatButton(btn: HTMLElement | undefined, tempLabel: string, cls: string): void {
+function flashChatButton(
+  btn: HTMLElement | undefined,
+  tempLabel: string,
+  cls: string,
+  opts?: { tooltip?: string; durationMs?: number }
+): void {
   if (!btn) return;
+  const durationMs = opts?.durationMs ?? 1600;
   const key = btn.id;
   if (key) {
     const prev = chatBtnFlashes.get(key);
@@ -441,41 +555,148 @@ function flashChatButton(btn: HTMLElement | undefined, tempLabel: string, cls: s
         const dict = t();
         applyChatBtnState(latestBtn, key === 'sub-open-chat' ? dict.openSubChat : dict.openDeptChat);
       }
-    }, 1600);
-    chatBtnFlashes.set(key, { label: tempLabel, cls, timer });
+    }, durationMs);
+    chatBtnFlashes.set(key, { label: tempLabel, cls, timer, tooltip: opts?.tooltip });
     applyChatBtnState(btn, tempLabel);
     return;
   }
   const orig = btn.innerHTML;
+  const origTitle = btn.title;
   btn.textContent = tempLabel;
+  btn.classList.remove('is-success', 'is-copied', 'is-warn', 'is-pending');
   btn.classList.add(cls);
+  if (opts?.tooltip !== undefined) btn.title = opts.tooltip;
   window.setTimeout(() => {
     btn.classList.remove(cls);
     btn.innerHTML = orig;
-  }, 1600);
+    if (opts?.tooltip !== undefined) btn.title = origTitle;
+  }, durationMs);
 }
 
-async function openConversationChat(conversationId: string, triggerBtn?: HTMLElement): Promise<void> {
+async function openConversationChat(
+  conversationId: string,
+  triggerBtn?: HTMLElement,
+  opts?: { label?: string; transcriptPath?: string | null }
+): Promise<void> {
   if (!conversationId) return;
   const url = `conversation://${conversationId}`;
   const dict = t();
-  let opened = false;
+
+  // 1. VS Code Webview mode: delegate to Extension Host for live command discovery / URI / transcript tab
+  if (vscodeApi) {
+    if (triggerBtn?.id) {
+      pendingOpenChatBtns.set(conversationId, triggerBtn.id);
+    }
+    flashChatButton(triggerBtn, dict.openingChat, 'is-pending', { durationMs: 6000 });
+    vscodeApi.postMessage({
+      type: 'openConversation',
+      conversationId,
+      label: opts?.label,
+      transcriptPath: opts?.transcriptPath ?? null,
+    });
+    return;
+  }
+
+  // 2. Antigravity MCP App mode — Tier A: direct sidecar UI hook if exposed
+  try {
+    const sidecarToggle = (
+      window as unknown as { sidecar?: { ui?: { toggleConversation?: (id: string) => unknown } } }
+    ).sidecar?.ui?.toggleConversation;
+    if (typeof sidecarToggle === 'function') {
+      await sidecarToggle(conversationId);
+      flashChatButton(triggerBtn, dict.openedChat, 'is-success');
+      return;
+    }
+  } catch {
+    // Fall through to MCP host APIs.
+  }
+
+  // Tier B: standard MCP openLink with conversation:// URI
   if (hostConnected) {
     try {
       const res = await app.openLink({ url });
       if (!res?.isError) {
-        opened = true;
+        flashChatButton(triggerBtn, dict.openedChat, 'is-success');
+        return;
       }
     } catch {
-      opened = false;
+      // Custom URI scheme may be restricted; fall through to Antigravity aux pane.
     }
   }
-  if (opened) {
-    flashChatButton(triggerBtn, dict.openedChat, 'is-success');
-    return;
+
+  // Tier C: Antigravity MCP App aux-pane fileView for live transcript.jsonl
+  if (hostConnected && opts?.transcriptPath) {
+    try {
+      const passthroughSchema = {
+        safeParse: (data: unknown) => ({
+          success: true as const,
+          data: (data && typeof data === 'object' ? data : {}) as { isError?: boolean },
+        }),
+      };
+      const auxRes = await (
+        app as unknown as {
+          request: (
+            req: { method: string; params: Record<string, unknown> },
+            schema: unknown
+          ) => Promise<{ isError?: boolean }>;
+        }
+      ).request(
+        {
+          method: 'com.google.antigravity/toggle-aux-pane',
+          params: { tabType: 'fileView', uri: toFileUri(opts.transcriptPath) },
+        },
+        passthroughSchema
+      );
+      if (!auxRes?.isError) {
+        void copyTextToClipboard(url);
+        flashChatButton(triggerBtn, dict.openedLog, 'is-success', { tooltip: opts.transcriptPath });
+        return;
+      }
+    } catch {
+      // Host returned -32601 or surface has no side pane; fall through to clipboard.
+    }
   }
+
+  // Tier D: clipboard fallback
   const copied = await copyTextToClipboard(url);
   flashChatButton(triggerBtn, copied ? dict.copiedLink : dict.copyFailed, copied ? 'is-copied' : 'is-warn');
+}
+
+async function handleVsOpenConversationResult(msg: {
+  conversationId?: string;
+  ok?: boolean;
+  method?: string;
+  message?: string;
+}): Promise<void> {
+  const cid = String(msg.conversationId || '');
+  if (!cid) return;
+  const dict = t();
+  const btnId = pendingOpenChatBtns.get(cid);
+  pendingOpenChatBtns.delete(cid);
+  const btn =
+    (btnId ? document.getElementById(btnId) : null) ||
+    document.querySelector<HTMLElement>(`[data-open-chat="${CSS.escape(cid)}"]`) ||
+    undefined;
+
+  const method = String(msg.method || '').toLowerCase();
+  const tip = msg.message || undefined;
+  if (msg.ok) {
+    if (method.includes('clipboard') || method.includes('copy')) {
+      flashChatButton(btn, dict.copiedLink, 'is-copied', { tooltip: tip, durationMs: 2200 });
+    } else if (method.includes('transcript')) {
+      flashChatButton(btn, dict.openedLog, 'is-success', { tooltip: tip, durationMs: 2200 });
+    } else {
+      flashChatButton(btn, dict.openedChat, 'is-success', { tooltip: tip, durationMs: 2200 });
+    }
+    return;
+  }
+  const copied = await copyTextToClipboard(`conversation://${cid}`);
+  flashChatButton(
+    btn,
+    copied ? dict.copiedLink : dict.copyFailed,
+    copied ? 'is-copied' : 'is-warn',
+    { tooltip: tip, durationMs: 2200 }
+  );
 }
 
 function seatsFor(d: DepartmentInfo) {
@@ -616,8 +837,13 @@ function isRoomVisible(d: DepartmentInfo, snap: OfficeSnapshot): boolean {
 }
 
 function roomSignature(d: DepartmentInfo): string {
+  const loc = deptLocalized(d);
   return JSON.stringify([
     stageSignature(d),
+    loc.name,
+    loc.sub,
+    loc.zone,
+    loc.role,
     d.activeSubagents,
     d.recent24hSubagents,
     d.usage?.totalTokens ?? null,
@@ -639,7 +865,7 @@ function buildRoomInnerHTML(d: DepartmentInfo): string {
     <div class="room-head">
       <div>
         <div class="room-name">${esc(loc.name)}</div>
-        <div class="room-zh">${esc(loc.sub)} · ${esc(loc.zone)}</div>
+        <div class="room-zh">${loc.zone ? `${esc(loc.sub)} · ${esc(loc.zone)}` : esc(loc.sub)}</div>
       </div>
       <span class="state-tag ${esc(tagClass)}" title="${esc(dict.statusTip)}">${esc(dict.status[stKey])}</span>
     </div>
@@ -843,12 +1069,20 @@ function updateChrome(snap: OfficeSnapshot): void {
 
   const badge = document.getElementById('conn-badge');
   const isOffline = !snap.connection.connected;
-  const isRetrying = !isOffline && consecutivePollErrors >= 2;
+  const isDemo = !isOffline && snap.connection.source === 'demo';
+  const isRetrying = !isOffline && !isDemo && consecutivePollErrors >= 2;
   if (badge) {
-    badge.textContent = isOffline ? dict.offline : isRetrying ? dict.retrying : dict.live;
+    badge.textContent = isOffline
+      ? dict.offline
+      : isDemo
+        ? dict.demo
+        : isRetrying
+          ? dict.retrying
+          : dict.live;
     badge.classList.toggle('offline', isOffline);
+    badge.classList.toggle('demo', isDemo);
     badge.classList.toggle('retrying', isRetrying);
-    badge.title = lastPollError ? lastPollError : '';
+    badge.title = lastPollError ? lastPollError : isDemo ? dict.demoBanner : '';
   }
   const sub = document.getElementById('brand-sub');
   if (sub) {
@@ -869,9 +1103,16 @@ function updateChrome(snap: OfficeSnapshot): void {
   }
   const errSlot = document.getElementById('err-slot');
   if (errSlot) {
-    errSlot.innerHTML = !snap.connection.connected
-      ? `<div class="error-banner">⚠️ ${esc(dict.errConnect)} (<code>${esc(snap.connection.lsAddress)}</code>): ${esc(snap.connection.error)}</div>`
-      : '';
+    let slotHtml = '';
+    if (isOffline) {
+      slotHtml = `<div class="error-banner">⚠️ ${esc(dict.errConnect)} (<code>${esc(snap.connection.lsAddress)}</code>): ${esc(snap.connection.error)}</div>`;
+    } else if (isDemo && !demoBannerDismissed) {
+      slotHtml = `<div class="demo-banner" role="status"><span class="demo-banner-txt">✨ ${esc(dict.demoBanner)}</span><button type="button" class="demo-dismiss" id="btn-dismiss-demo" aria-label="${esc(dict.dismiss)}" title="${esc(dict.dismiss)}">✕</button></div>`;
+    }
+    if (errSlot.dataset.sig !== slotHtml) {
+      errSlot.innerHTML = slotHtml;
+      errSlot.dataset.sig = slotHtml;
+    }
   }
 
   document.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((b) => {
@@ -1049,7 +1290,7 @@ function mountSheetSkeleton(panel: HTMLElement, snap: OfficeSnapshot, d: Departm
     <div class="sh-head">
       <div class="sh-head-main">
         <div class="sh-title" id="sh-title">${esc(loc.name)}</div>
-        <div class="sh-sub" id="sh-sub">${esc(loc.sub)} · ${esc(loc.zone)}</div>
+        <div class="sh-sub" id="sh-sub">${loc.zone ? `${esc(loc.sub)} · ${esc(loc.zone)}` : esc(loc.sub)}</div>
       </div>
       <span id="sh-state" class="state-tag ${esc(tagClass)}">${esc(dict.status[stKey])}</span>
       <div class="sh-actions">
@@ -1060,7 +1301,11 @@ function mountSheetSkeleton(panel: HTMLElement, snap: OfficeSnapshot, d: Departm
     <div id="sheet-hero" class="stage-wrap sheet-stage" style="margin-top:12px;--letterbox:${PIXEL_LAYOUT.letterbox[p.theme]}">${stageHTML(d)}</div>
     <div id="sheet-body" class="sheet-body">
       <section class="sheet-section">
-        <h3>${esc(dict.details)}</h3>
+        <div class="sec-head">
+          <h3>${esc(dict.details)} <span id="dept-custom-pill" class="custom-pill" ${getDeptOverride(d.key) ? '' : 'hidden'}>${esc(dict.customBadge)}</span></h3>
+          <button type="button" class="pbtn pbtn-xs ${editingDeptKey === d.key ? 'active' : ''}" id="dept-edit-toggle" data-dept-edit-toggle="${esc(d.key)}" aria-expanded="${editingDeptKey === d.key}">${esc(dict.editDept)}</button>
+        </div>
+        <div id="dept-edit-slot"></div>
         <dl class="kv">
           <dt>${esc(dict.role)}</dt><dd data-s="role">${esc(loc.role)}</dd>
           <dt>${esc(dict.summary)}</dt><dd data-s="summary"></dd>
@@ -1159,15 +1404,145 @@ function mountSheetSkeleton(panel: HTMLElement, snap: OfficeSnapshot, d: Departm
   sheetUnitsSig = '';
   sheetHistSig = '';
   sheetSubsSig = '';
+
+  if (editingDeptKey === d.key) {
+    renderDeptEditForm(panel, d, false);
+  }
+}
+
+function renderDeptEditForm(panel: HTMLElement, d: DepartmentInfo, focusInput = true): void {
+  const slot = panel.querySelector<HTMLElement>('#dept-edit-slot');
+  if (!slot) return;
+  const dict = t();
+  const autoLoc = deptAutoLocalized(d);
+  const ov = getDeptOverride(d.key);
+
+  slot.innerHTML = `
+    <form class="dept-edit-form" id="dept-edit-form" data-edit-key="${esc(d.key)}">
+      <div class="dept-edit-field">
+        <label for="dept-edit-sub">${esc(dict.subtitleLabel)}</label>
+        <input id="dept-edit-sub" class="dept-edit-input" type="text" maxlength="80" value="${esc(ov?.subtitle ?? '')}" placeholder="${esc(autoLoc.sub)}" autocomplete="off" />
+      </div>
+      <div class="dept-edit-field">
+        <label for="dept-edit-desc">${esc(dict.descriptionLabel)}</label>
+        <textarea id="dept-edit-desc" class="dept-edit-textarea" rows="2" maxlength="240" placeholder="${esc(autoLoc.role)}">${esc(ov?.description ?? '')}</textarea>
+      </div>
+      <div class="dept-edit-actions">
+        <button type="submit" class="pbtn pbtn-accent pbtn-xs" id="dept-edit-save">${esc(dict.saveBtn)}</button>
+        <button type="button" class="pbtn pbtn-xs" id="dept-edit-cancel">${esc(dict.cancelBtn)}</button>
+        <button type="button" class="pbtn pbtn-ghost pbtn-xs dept-edit-reset" id="dept-edit-reset">${esc(dict.resetAutoBtn)}</button>
+      </div>
+    </form>`;
+
+  const form = slot.querySelector<HTMLFormElement>('#dept-edit-form');
+  if (form) {
+    form.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      saveDeptEditForm(d.key);
+    });
+    form.addEventListener('keydown', (ev) => {
+      if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') {
+        ev.preventDefault();
+        saveDeptEditForm(d.key);
+      }
+    });
+  }
+  const cancelBtn = slot.querySelector<HTMLButtonElement>('#dept-edit-cancel');
+  if (cancelBtn) {
+    cancelBtn.onclick = () => exitDeptEditMode(d.key);
+  }
+  const resetBtn = slot.querySelector<HTMLButtonElement>('#dept-edit-reset');
+  if (resetBtn) {
+    resetBtn.onclick = () => resetDeptEditForm(d.key);
+  }
+  if (focusInput) {
+    const subInput = slot.querySelector<HTMLInputElement>('#dept-edit-sub');
+    if (subInput) {
+      subInput.focus({ preventScroll: true });
+      subInput.setSelectionRange(subInput.value.length, subInput.value.length);
+    }
+  }
+}
+
+function enterDeptEditMode(key: string): void {
+  if (!currentSnapshot) return;
+  const d = currentSnapshot.departments.find((x) => x.key === key);
+  const panel = document.getElementById('sheet-panel');
+  if (!d || !panel) return;
+  editingDeptKey = key;
+  renderDeptEditForm(panel, d, true);
+  const toggleBtn = panel.querySelector<HTMLButtonElement>('#dept-edit-toggle');
+  if (toggleBtn) {
+    toggleBtn.classList.add('active');
+    toggleBtn.setAttribute('aria-expanded', 'true');
+  }
+}
+
+function exitDeptEditMode(key?: string): void {
+  if (key && editingDeptKey !== key) return;
+  editingDeptKey = null;
+  const panel = document.getElementById('sheet-panel');
+  if (!panel) return;
+  const slot = panel.querySelector<HTMLElement>('#dept-edit-slot');
+  if (slot) slot.innerHTML = '';
+  const toggleBtn = panel.querySelector<HTMLButtonElement>('#dept-edit-toggle');
+  if (toggleBtn) {
+    toggleBtn.classList.remove('active');
+    toggleBtn.setAttribute('aria-expanded', 'false');
+    toggleBtn.focus({ preventScroll: true });
+  }
+}
+
+function applyDeptOverrideUpdate(key: string, override: DeptOverride | null): void {
+  saveDeptOverride(key, override, true);
+  editingDeptKey = null;
+  const panel = document.getElementById('sheet-panel');
+  if (panel) {
+    const slot = panel.querySelector<HTMLElement>('#dept-edit-slot');
+    if (slot) slot.innerHTML = '';
+  }
+  if (!currentSnapshot) return;
+  const d = currentSnapshot.departments.find((x) => x.key === key);
+  if (!d) return;
+  patchSingleRoom(d, true);
+  if (panel && openDeptKey === key) {
+    patchSheetInPlace(panel, currentSnapshot, d);
+  }
+}
+
+function saveDeptEditForm(key: string): void {
+  const panel = document.getElementById('sheet-panel');
+  const subInput = panel?.querySelector<HTMLInputElement>('#dept-edit-sub');
+  const descInput = panel?.querySelector<HTMLTextAreaElement>('#dept-edit-desc');
+  const subtitle = subInput ? subInput.value.trim() : '';
+  const description = descInput ? descInput.value.trim() : '';
+  const override: DeptOverride | null =
+    subtitle || description
+      ? {
+          ...(subtitle ? { subtitle } : {}),
+          ...(description ? { description } : {}),
+        }
+      : null;
+  applyDeptOverrideUpdate(key, override);
+}
+
+function resetDeptEditForm(key: string): void {
+  applyDeptOverrideUpdate(key, null);
 }
 
 function patchSheetInPlace(panel: HTMLElement, snap: OfficeSnapshot, d: DepartmentInfo): void {
   const dict = t();
+  const loc = deptLocalized(d);
   const p = getPrefs(d.key);
   const stKey = statusKeyFor(d);
   const tagClass = stKey === 'THINKING' ? 'CANCELLING' : d.runState;
 
-  // 1. Header status badge & Open Chat button
+  // 1. Header subtitle, status badge & Open Chat button
+  const shSub = panel.querySelector<HTMLElement>('#sh-sub');
+  const nextSubText = loc.zone ? `${loc.sub} · ${loc.zone}` : loc.sub;
+  if (shSub && shSub.textContent !== nextSubText) {
+    shSub.textContent = nextSubText;
+  }
   const stTag = panel.querySelector('#sh-state');
   if (stTag) {
     stTag.className = `state-tag ${tagClass}`;
@@ -1180,6 +1555,16 @@ function patchSheetInPlace(panel: HTMLElement, snap: OfficeSnapshot, d: Departme
     openChatBtn.disabled = !hasConv;
     openChatBtn.dataset.openChat = d.conversationId || '';
     applyChatBtnState(openChatBtn, dict.openDeptChat);
+  }
+  const customPill = panel.querySelector<HTMLElement>('#dept-custom-pill');
+  if (customPill) {
+    customPill.hidden = !getDeptOverride(d.key);
+  }
+  const editToggle = panel.querySelector<HTMLButtonElement>('#dept-edit-toggle');
+  if (editToggle) {
+    const isEd = editingDeptKey === d.key;
+    editToggle.classList.toggle('active', isEd);
+    editToggle.setAttribute('aria-expanded', String(isEd));
   }
 
   // 2. Hero stage: ONLY update if seats/runState/theme/deco actually changed (zero flicker!)
@@ -1194,12 +1579,13 @@ function patchSheetInPlace(panel: HTMLElement, snap: OfficeSnapshot, d: Departme
     sheetHeroSig = nextHeroSig;
   }
 
-  // 3. Details fields (in-place text updates, zero DOM wipe)
+  // 3. Details fields (in-place text updates; NEVER touches #dept-edit-slot while editing!)
   const q = (sel: string) => panel.querySelector<HTMLElement>(`[data-s="${sel}"]`);
   const setTxt = (sel: string, txt: string) => {
     const el = q(sel);
     if (el && el.textContent !== txt) el.textContent = txt;
   };
+  setTxt('role', loc.role || '—');
   setTxt('summary', d.summary || '—');
 
   const conv = d.conversationId ? `conversation://${d.conversationId}` : null;
@@ -1387,6 +1773,18 @@ function syncSheet(key: string, forceRemount: boolean): void {
   const panel = document.getElementById('sheet-panel');
   if (!panel) return;
 
+  // CRITICAL: Never remount or wipe the sheet while user is actively editing inline inputs
+  if (
+    editingDeptKey === key &&
+    !forceRemount &&
+    mountedSheetKey === key &&
+    mountedSheetLang === lang &&
+    panel.querySelector('#dept-edit-form')
+  ) {
+    patchSheetInPlace(panel, currentSnapshot, d);
+    return;
+  }
+
   const needsMount =
     forceRemount ||
     mountedSheetKey !== key ||
@@ -1413,6 +1811,9 @@ function openSheet(key: string, trigger?: HTMLElement | null): void {
   const d = currentSnapshot.departments.find((x) => x.key === key);
   if (!d) return;
   const prevKey = openDeptKey;
+  if (prevKey !== key) {
+    editingDeptKey = null;
+  }
   openDeptKey = key;
   lastTriggerEl = trigger || null;
   if (prevKey && prevKey !== key) {
@@ -1431,6 +1832,7 @@ function openSheet(key: string, trigger?: HTMLElement | null): void {
 }
 
 function closeSheet(): void {
+  editingDeptKey = null;
   const subDlg = document.getElementById('sub-sheet') as HTMLDialogElement | null;
   if (subDlg?.open) {
     openSubId = null;
@@ -1708,7 +2110,7 @@ function patchSubSheetInPlace(
   // 2. Details fields
   const parentEl = q('parent');
   if (parentEl) {
-    const parentHtml = `<span class="dept-dot"></span>${esc(loc.name)} · ${esc(loc.sub)} (${esc(loc.zone)})`;
+    const parentHtml = `<span class="dept-dot"></span>${esc(loc.name)} · ${esc(loc.sub)}${loc.zone ? ` (${esc(loc.zone)})` : ''}`;
     if (parentEl.dataset.sig !== parentHtml) {
       parentEl.innerHTML = parentHtml;
       parentEl.dataset.sig = parentHtml;
@@ -1972,6 +2374,10 @@ const sheetDialog = document.getElementById('sheet') as HTMLDialogElement | null
 if (sheetDialog) {
   sheetDialog.addEventListener('cancel', (e) => {
     e.preventDefault();
+    if (editingDeptKey && editingDeptKey === openDeptKey) {
+      exitDeptEditMode(editingDeptKey);
+      return;
+    }
     closeSheet();
   });
   sheetDialog.addEventListener('click', (e) => {
@@ -1993,7 +2399,7 @@ if (subSheetDialog) {
 
 function canPollLive(): boolean {
   const w = window as unknown as { __MOCK_REFRESH__?: () => Promise<OfficeSnapshot> };
-  return hostConnected || Boolean(w.__MOCK_REFRESH__);
+  return Boolean(vscodeApi) || hostConnected || Boolean(w.__MOCK_REFRESH__);
 }
 
 function handleResumeRefresh(reason: string): void {
@@ -2056,6 +2462,23 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
+  if (target.closest('#btn-dismiss-demo')) {
+    demoBannerDismissed = true;
+    if (currentSnapshot) updateChrome(currentSnapshot);
+    return;
+  }
+
+  const editToggleBtn = target.closest<HTMLElement>('[data-dept-edit-toggle]');
+  if (editToggleBtn && editToggleBtn.dataset.deptEditToggle) {
+    const key = editToggleBtn.dataset.deptEditToggle;
+    if (editingDeptKey === key) {
+      exitDeptEditMode(key);
+    } else {
+      enterDeptEditMode(key);
+    }
+    return;
+  }
+
   const openBtn = target.closest<HTMLElement>('[data-open]');
   if (openBtn && openBtn.dataset.open) {
     openSheet(openBtn.dataset.open, openBtn);
@@ -2064,7 +2487,37 @@ document.addEventListener('click', async (e) => {
 
   const openChatBtn = target.closest<HTMLElement>('[data-open-chat]');
   if (openChatBtn && openChatBtn.dataset.openChat) {
-    void openConversationChat(openChatBtn.dataset.openChat, openChatBtn);
+    const cid = openChatBtn.dataset.openChat;
+    let label: string | undefined;
+    let transcriptPath: string | null | undefined;
+    if (currentSnapshot) {
+      if (openChatBtn.id === 'sub-open-chat' && openDeptKey) {
+        const dept = currentSnapshot.departments.find((x) => x.key === openDeptKey);
+        const sub = dept?.subagents.find((s) => s.id === cid);
+        if (sub) {
+          label = sub.label;
+          transcriptPath = sub.transcriptPath ?? null;
+        }
+      } else {
+        const dept =
+          (openDeptKey ? currentSnapshot.departments.find((x) => x.key === openDeptKey) : undefined) ||
+          currentSnapshot.departments.find((x) => x.conversationId === cid);
+        if (dept && dept.conversationId === cid) {
+          label = deptLocalized(dept).name;
+          transcriptPath = dept.transcriptPath ?? null;
+        } else {
+          for (const d of currentSnapshot.departments) {
+            const sub = d.subagents.find((s) => s.id === cid);
+            if (sub) {
+              label = sub.label;
+              transcriptPath = sub.transcriptPath ?? null;
+              break;
+            }
+          }
+        }
+      }
+    }
+    void openConversationChat(cid, openChatBtn, { label, transcriptPath });
     return;
   }
 
@@ -2230,6 +2683,18 @@ async function callRefreshWithTimeout(): Promise<OfficeSnapshot> {
     return await withTimeout(w.__MOCK_REFRESH__(), REFRESH_TIMEOUT_MS, 'mock_refresh');
   }
 
+  if (vscodeApi) {
+    const reqId = `ref-${++vsReqSeq}`;
+    return await new Promise<OfficeSnapshot>((resolve, reject) => {
+      const timer = window.setTimeout(() => {
+        pendingVsRefreshes.delete(reqId);
+        reject(new Error(`vscode refresh timed out (${REFRESH_TIMEOUT_MS / 1000}s)`));
+      }, REFRESH_TIMEOUT_MS);
+      pendingVsRefreshes.set(reqId, { resolve, reject, timer });
+      vscodeApi.postMessage({ type: 'refresh', reqId });
+    });
+  }
+
   const order: RefreshTransport[] = activeRefreshTransport
     ? [activeRefreshTransport, ...ALL_REFRESH_TRANSPORTS.filter((tr) => tr !== activeRefreshTransport)]
     : ALL_REFRESH_TRANSPORTS;
@@ -2367,6 +2832,117 @@ app.onhostcontextchanged = (ctx) => {
   applyHostContext(ctx);
 };
 
+function applyHostPersistedState(msg: {
+  deptOverrides?: Record<string, DeptOverride | null>;
+  roomPrefs?: Record<string, Partial<RoomPrefs>>;
+  lang?: string;
+}): void {
+  if (msg.lang === 'zh-TW' || msg.lang === 'en' || msg.lang === 'ja') {
+    lang = msg.lang;
+    try {
+      localStorage.setItem('cp-office:lang', msg.lang);
+    } catch {
+      // Ignore storage denial.
+    }
+  }
+  if (msg.deptOverrides && typeof msg.deptOverrides === 'object') {
+    for (const [k, v] of Object.entries(msg.deptOverrides)) {
+      saveDeptOverride(k, v, false);
+    }
+  }
+  if (msg.roomPrefs && typeof msg.roomPrefs === 'object') {
+    for (const [k, saved] of Object.entries(msg.roomPrefs)) {
+      if (!saved || typeof saved !== 'object') continue;
+      const theme: ThemeKey =
+        saved.theme && THEMES.includes(saved.theme) ? saved.theme : DEFAULT_THEME[k] || 'cozy_wood';
+      const deco = Object.fromEntries(
+        DECOS.map((d) => [d, saved.deco ? Boolean(saved.deco[d]) : DEFAULT_DECO[theme].includes(d)])
+      ) as Record<DecoKey, boolean>;
+      prefsMem[k] = { theme, deco };
+      savePrefs(k, false);
+    }
+  }
+}
+
+function bindVsCodeBridge(): void {
+  if (vsBridgeBound || !vscodeApi) return;
+  vsBridgeBound = true;
+  window.addEventListener('message', (ev: MessageEvent) => {
+    const msg = ev.data as Record<string, unknown> | null;
+    if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
+
+    if (msg.type === 'snapshot') {
+      applyHostPersistedState({
+        deptOverrides: msg.deptOverrides as Record<string, DeptOverride | null> | undefined,
+        roomPrefs: msg.roomPrefs as Record<string, Partial<RoomPrefs>> | undefined,
+        lang: typeof msg.lang === 'string' ? msg.lang : undefined,
+      });
+      const snap = isValidSnapshot(msg.snapshot) ? msg.snapshot : null;
+      const reqId = typeof msg.reqId === 'string' ? msg.reqId : null;
+      if (reqId && pendingVsRefreshes.has(reqId)) {
+        const pending = pendingVsRefreshes.get(reqId)!;
+        window.clearTimeout(pending.timer);
+        pendingVsRefreshes.delete(reqId);
+        if (snap) {
+          pending.resolve(snap);
+        } else {
+          pending.reject(new Error('VS Code host returned invalid snapshot'));
+        }
+        return;
+      }
+      if (snap) {
+        currentSnapshot = snap;
+        consecutivePollErrors = 0;
+        lastPollError = null;
+        lastPollAttemptAt = Date.now();
+        renderAll();
+        scheduleAutoRefresh();
+      }
+      return;
+    }
+
+    if (msg.type === 'openConversationResult') {
+      void handleVsOpenConversationResult({
+        conversationId: typeof msg.conversationId === 'string' ? msg.conversationId : undefined,
+        ok: Boolean(msg.ok),
+        method: typeof msg.method === 'string' ? msg.method : undefined,
+        message: typeof msg.message === 'string' ? msg.message : undefined,
+      });
+      return;
+    }
+
+    if (msg.type === 'error') {
+      const errMsg = typeof msg.message === 'string' ? msg.message : 'VS Code host error';
+      const reqId = typeof msg.reqId === 'string' ? msg.reqId : null;
+      if (reqId && pendingVsRefreshes.has(reqId)) {
+        const pending = pendingVsRefreshes.get(reqId)!;
+        window.clearTimeout(pending.timer);
+        pendingVsRefreshes.delete(reqId);
+        pending.reject(new Error(errMsg));
+        return;
+      }
+      if (pendingVsRefreshes.size > 0) {
+        for (const [id, pending] of pendingVsRefreshes.entries()) {
+          window.clearTimeout(pending.timer);
+          pendingVsRefreshes.delete(id);
+          pending.reject(new Error(errMsg));
+        }
+        return;
+      }
+      consecutivePollErrors++;
+      lastPollError = errMsg;
+      if (currentSnapshot) {
+        updateChrome(currentSnapshot);
+      } else {
+        const root = document.getElementById('app');
+        if (root) {
+          root.innerHTML = `<div class="error-banner">⚠️ ${esc(errMsg)}</div>`;
+        }
+      }
+    }
+  });
+}
+
 async function bootstrap(): Promise<void> {
   const w = window as unknown as {
     __PREVIEW_SNAPSHOT__?: OfficeSnapshot;
@@ -2433,6 +3009,13 @@ async function bootstrap(): Promise<void> {
     }
     return;
   }
+
+  if (vscodeApi) {
+    bindVsCodeBridge();
+    vscodeApi.postMessage({ type: 'ready' });
+    return;
+  }
+
   try {
     await app.connect();
     hostConnected = true;

@@ -1,0 +1,115 @@
+{
+  "name": "cyber-pantheon-office",
+  "displayName": "Cyber Pantheon Office — Pixel Office Simulation",
+  "description": "Universal cross-platform 2D pixel-art virtual office for Antigravity IDE & VS Code. Watch your AI agents & subagents work, think, and idle in real time with Q-chibi pixel sprites, 2-layer token telemetry modals, direct Jump-to-Chat, editable room descriptions, swappable themes, and interactive Demo Mode — zero Python and zero native addons.",
+  "version": "2.4.0",
+  "publisher": "cyber-pantheon-2026",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cyber-pantheon-2026/cyber_patheon_plugin.git"
+  },
+  "homepage": "https://github.com/cyber-pantheon-2026/cyber_patheon_plugin/tree/main/cyber_pantheon_office#readme",
+  "bugs": {
+    "url": "https://github.com/cyber-pantheon-2026/cyber_patheon_plugin/issues"
+  },
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "keywords": [
+    "antigravity",
+    "cyber-pantheon",
+    "pixel-art",
+    "virtual-office",
+    "ai-agents",
+    "subagents",
+    "telemetry",
+    "dashboard",
+    "simulation",
+    "gemini"
+  ],
+  "icon": "media/icon.png",
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onView:cyber-pantheon-office.officeView",
+    "onCommand:cyber-pantheon-office.openInTab",
+    "onCommand:cyber-pantheon-office.refresh"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "cyber-pantheon-office-sidebar",
+          "title": "Cyber Pantheon Office",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "cyber-pantheon-office-sidebar": [
+        {
+          "type": "webview",
+          "id": "cyber-pantheon-office.officeView",
+          "name": "Cyber Pantheon Office"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "cyber-pantheon-office.openInTab",
+        "title": "Open Cyber Pantheon Office in Editor Tab",
+        "category": "Cyber Pantheon Office",
+        "icon": "$(window)"
+      },
+      {
+        "command": "cyber-pantheon-office.refresh",
+        "title": "Refresh Telemetry",
+        "category": "Cyber Pantheon Office",
+        "icon": "$(refresh)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "cyber-pantheon-office.refresh",
+          "when": "view == cyber-pantheon-office.officeView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "cyber-pantheon-office.openInTab",
+          "when": "view == cyber-pantheon-office.officeView",
+          "group": "navigation@2"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Cyber Pantheon Office",
+      "properties": {
+        "cyberPantheonOffice.antigravityDataDir": {
+          "type": "string",
+          "default": "",
+          "description": "Optional override path to the Antigravity data directory containing conversation_summaries.db and brain/. Leave blank to auto-detect ~/.gemini/antigravity on Linux, macOS, and Windows."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/build.mjs --test && node --test dist-test/collector.test.js",
+    "vscode:prepublish": "npm run build"
+  },
+  "dependencies": {
+    "sql.js": "^1.12.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.80.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.7.0"
+  }
+}

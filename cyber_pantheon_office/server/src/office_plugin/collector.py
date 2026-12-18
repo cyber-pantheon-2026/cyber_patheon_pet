@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -42,7 +43,7 @@ def _read_plugin_version() -> str:
                 return ver
         except (OSError, json.JSONDecodeError):
             continue
-    return "2.3.0"
+    return "2.4.0"
 
 
 PLUGIN_VERSION = _read_plugin_version()
@@ -139,6 +140,175 @@ CANONICAL_DEPARTMENTS: list[dict[str, str]] = [
 _DEPT_LOOKUP: dict[str, dict[str, str]] = {
     d["name"].lower(): d for d in CANONICAL_DEPARTMENTS
 }
+
+# Keyword rules for auto-inferring subtitle (zhName), zone, and fallback role
+# for dynamically discovered non-canonical workspace & external conversations.
+_INFER_RULES: tuple[tuple[re.Pattern[str], str, str], ...] = (
+    (
+        re.compile(
+            r"\b(?:plugin|plugins|extension|extensions|addon|mcp|vsix)\b|插件|擴充",
+            re.IGNORECASE,
+        ),
+        "Plugin Workshop",
+        "Plugin, extension & tooling development",
+    ),
+    (
+        re.compile(
+            r"\b(?:art|artist|design|sprite|sprites|pixel|tileset|illustration|shader|blender)\b|美術|繪圖",
+            re.IGNORECASE,
+        ),
+        "Art Atelier",
+        "Visual design, sprites, art direction & assets",
+    ),
+    (
+        re.compile(
+            r"\b(?:game|games|arcade|minigame|playable)\b|遊戲",
+            re.IGNORECASE,
+        ),
+        "Arcade Forge",
+        "Interactive game mechanics & playable experiences",
+    ),
+    (
+        re.compile(
+            r"\b(?:video|mv|media|film|music|audio|storyboard|effectcraft)\b|影音|影片",
+            re.IGNORECASE,
+        ),
+        "Studio Wing",
+        "Video, audio, storyboard & media production",
+    ),
+    (
+        re.compile(
+            r"\b(?:web|frontend|site|website|homepage|webapp|react|vue)\b|網站|前端",
+            re.IGNORECASE,
+        ),
+        "Frontend Lab",
+        "Web frontend, UI & site engineering",
+    ),
+    (
+        re.compile(
+            r"\b(?:ops|infra|infrastructure|support|deploy|deployment|devops|docker|backend|api)\b|維運|基建",
+            re.IGNORECASE,
+        ),
+        "Ops & Infra",
+        "Infrastructure, backend services, deployment & ops",
+    ),
+    (
+        re.compile(
+            r"\b(?:chat|comms|pr|mail|email|social|community|discord|bot)\b|社群|通訊",
+            re.IGNORECASE,
+        ),
+        "Comms Desk",
+        "Community communications, PR & messaging workflows",
+    ),
+    (
+        re.compile(
+            r"\b(?:test|tests|testing|qa|verify|verification|audit|benchmark)\b|測試",
+            re.IGNORECASE,
+        ),
+        "QA Lab",
+        "Testing, QA verification & diagnostics",
+    ),
+    (
+        re.compile(
+            r"\b(?:docs|doc|documentation|plan|planning|roadmap|spec|wiki|readme)\b|文件|規劃",
+            re.IGNORECASE,
+        ),
+        "Design Studio",
+        "Documentation, planning & technical specifications",
+    ),
+    (
+        re.compile(
+            r"\b(?:orchestrator|coordinator|swarm)\b|總控",
+            re.IGNORECASE,
+        ),
+        "Command Bridge",
+        "Cross-project coordination & task orchestration",
+    ),
+)
+
+_BOILERPLATE_SUMMARIES = frozenset(
+    {
+        "no active conversation found",
+        "waiting for antigravity telemetry",
+        "n/a",
+        "none",
+        "null",
+    }
+)
+
+
+def _infer_dept_metadata(
+    title: str,
+    workspace_name: str,
+    summary: str,
+    *,
+    is_external: bool,
+) -> dict[str, str]:
+    """Infer sensible subtitle (zhName), zone, and description (role) for discovered chats."""
+    # Split camelCase & punctuation separators so word-boundary regex matches cleanly
+    norm_title = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", title or "")
+    norm_title = re.sub(r"[_\-/.,:]+", " ", norm_title).strip()
+
+    ws_clean = (workspace_name or "").strip()
+    if ws_clean.lower() == "other":
+        ws_clean = ""
+
+    default_zone = "Workspace Lab" if is_external else "Project Annex"
+    inferred_sub: str | None = None
+    inferred_zone: str | None = None
+    fallback_role: str | None = None
+
+    for pattern, label, role_hint in _INFER_RULES:
+        if pattern.search(norm_title):
+            inferred_sub = label
+            inferred_zone = label
+            fallback_role = role_hint
+            break
+
+    if inferred_sub is None:
+        inferred_sub = ws_clean or default_zone
+        inferred_zone = default_zone
+        if ws_clean:
+            fallback_role = f"Active conversation in {ws_clean}"
+        else:
+            fallback_role = (
+                "Active external workspace conversation"
+                if is_external
+                else "Additional project workspace conversation"
+            )
+
+    clean_summary = " ".join((summary or "").split()).strip()
+    is_meaningful_summary = (
+        len(clean_summary) >= 3
+        and clean_summary.lower() not in _BOILERPLATE_SUMMARIES
+        and any(ch.isalnum() for ch in clean_summary)
+    )
+    if is_meaningful_summary:
+        role = (
+            f"{clean_summary[:139].rstrip()}…"
+            if len(clean_summary) > 140
+            else clean_summary
+        )
+    else:
+        role = fallback_role
+
+    return {
+        "zhName": inferred_sub,
+        "zone": inferred_zone,
+        "role": role,
+    }
+
+
+def _resolve_transcript_path(
+    conversation_id: str | None,
+    brain_dir: Path | None = None,
+) -> str | None:
+    """Return path to local transcript.jsonl if it exists on disk, else None."""
+    if not conversation_id:
+        return None
+    base = brain_dir if brain_dir is not None else DEFAULT_BRAIN_DIR
+    transcript_path = base / conversation_id / ".system_generated" / "logs" / "transcript.jsonl"
+    return str(transcript_path) if transcript_path.is_file() else None
 
 
 def _parse_iso(ts: str | None) -> datetime | None:
@@ -763,6 +933,7 @@ def _assemble_snapshot(
             return {
                 **meta,
                 "conversationId": None,
+                "transcriptPath": None,
                 "projectId": resolved_project if is_canonical else "",
                 "workspaceId": ws_default,
                 "workspaceName": ws_default,
@@ -847,8 +1018,11 @@ def _assemble_snapshot(
 
         subagent_list.sort(key=lambda x: x.get("updateTime") or "", reverse=True)
         top_subagents = subagent_list[:12]
+        base = brain_dir if brain_dir is not None else DEFAULT_BRAIN_DIR
+        dept_transcript_path = _resolve_transcript_path(cid, base)
         for sub in top_subagents:
             sub["usage"] = read_transcript_usage(sub["id"], brain_dir=brain_dir)
+            sub["transcriptPath"] = _resolve_transcript_path(sub["id"], base)
 
         total_active_subagents += active_cnt
         total_subagents += len(children)
@@ -885,6 +1059,7 @@ def _assemble_snapshot(
         return {
             **meta,
             "conversationId": cid,
+            "transcriptPath": dept_transcript_path,
             "projectId": conv_proj,
             "workspaceId": ws_id,
             "workspaceName": ws_name,
@@ -912,14 +1087,24 @@ def _assemble_snapshot(
     for extra in workspace_extras[:4]:
         label = _conversation_label(extra)
         slug = (extra.get("id") or "extra")[:8]
+        extra_meta_obj = extra.get("metadata") or {}
+        extra_ws_name = (
+            extra_meta_obj.get("workspaceName")
+            or extra_meta_obj.get("workspaceId")
+            or DEFAULT_WORKSPACE_NAME
+        ).strip()
+        extra_summary = ((extra.get("state") or {}).get("summary") or "").strip()
+        inferred = _infer_dept_metadata(
+            label, extra_ws_name, extra_summary, is_external=False
+        )
         extra_meta = {
             "key": f"extra-{slug}",
             "name": label[:32],
-            "zhName": "專案協作",
-            "zone": "Project Annex",
+            "zhName": inferred["zhName"],
+            "zone": inferred["zone"],
             "icon": "sparkles",
             "accent": "#c084fc",
-            "role": "Additional active Cyber Pantheon workspace conversation",
+            "role": inferred["role"],
         }
         departments.append(_build_dept_record(extra_meta, extra, is_canonical=False))
 
@@ -927,14 +1112,24 @@ def _assemble_snapshot(
     for ext in external_extras[:12]:
         label = _conversation_label(ext)
         slug = (ext.get("id") or "ext")[:8]
+        ext_meta_obj = ext.get("metadata") or {}
+        ext_ws_name = (
+            ext_meta_obj.get("workspaceName")
+            or ext_meta_obj.get("workspaceId")
+            or ""
+        ).strip()
+        ext_summary = ((ext.get("state") or {}).get("summary") or "").strip()
+        inferred = _infer_dept_metadata(
+            label, ext_ws_name, ext_summary, is_external=True
+        )
         ext_meta = {
             "key": f"ext-{slug}",
             "name": label[:32],
-            "zhName": "外部專案",
-            "zone": "External Lab",
+            "zhName": inferred["zhName"],
+            "zone": inferred["zone"],
             "icon": "sparkles",
             "accent": "#94a3b8",
-            "role": "Conversation from another Antigravity workspace",
+            "role": inferred["role"],
         }
         departments.append(_build_dept_record(ext_meta, ext, is_canonical=False))
 
@@ -1104,6 +1299,7 @@ def _offline_snapshot(ls_address: str, error: str, now: datetime) -> dict[str, A
         {
             **{k: v for k, v in meta.items() if k != "fallbackConversationId"},
             "conversationId": None,
+            "transcriptPath": None,
             "projectId": DEFAULT_PROJECT_ID,
             "workspaceId": DEFAULT_WORKSPACE_NAME,
             "workspaceName": DEFAULT_WORKSPACE_NAME,
