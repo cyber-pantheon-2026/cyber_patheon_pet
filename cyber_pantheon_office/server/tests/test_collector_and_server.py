@@ -32,7 +32,7 @@ def _mock_transport(top_convs: list[dict], children_map: dict[str, list[dict]]) 
     return httpx.MockTransport(handler)
 
 
-def test_collector_maps_7_departments_subagents_and_filters(tmp_path) -> None:
+def test_collector_maps_8_departments_subagents_and_filters(tmp_path) -> None:
     now_iso = datetime.now(timezone.utc).isoformat()
     top = [
         {
@@ -46,6 +46,12 @@ def test_collector_maps_7_departments_subagents_and_filters(tmp_path) -> None:
             "annotations": {"title": "Video Dev"},
             "metadata": {"projectId": "proj-1"},
             "state": {"runState": "RUN_STATE_IDLE", "updateTime": now_iso, "summary": "MV ready"},
+        },
+        {
+            "id": "47358ded-72cd-475c-a393-992aaa87d1f9",
+            "annotations": {"title": "Plugin Dev"},
+            "metadata": {"projectId": "proj-1"},
+            "state": {"runState": "RUN_STATE_IDLE", "updateTime": now_iso, "summary": "Office v2.2"},
         },
         {
             "id": "ext-other-9999",
@@ -86,8 +92,8 @@ def test_collector_maps_7_departments_subagents_and_filters(tmp_path) -> None:
         )
 
     assert snap["connection"]["connected"] is True
-    # 7 canonical + 1 external workspace conversation
-    assert snap["kpis"]["totalDepartments"] == 8
+    # 8 canonical + 1 external workspace conversation
+    assert snap["kpis"]["totalDepartments"] == 9
     assert snap["kpis"]["runningDepartments"] == 1
     assert snap["kpis"]["activeSubagents"] == 1
     assert snap["kpis"]["totalSubagents"] == 3
@@ -97,6 +103,9 @@ def test_collector_maps_7_departments_subagents_and_filters(tmp_path) -> None:
     assert by_key["orchestrator"]["inWorkspace"] is True
     assert by_key["orchestrator"]["runState"] == "RUNNING"
     assert by_key["game-artist"]["zhName"] == "遊戲美術部"
+    assert by_key["plugin-dev"]["zhName"] == "插件研發部"
+    assert by_key["plugin-dev"]["conversationId"] == "47358ded-72cd-475c-a393-992aaa87d1f9"
+    assert by_key["plugin-dev"]["isCanonical"] is True
     assert by_key["web-dev"]["runState"] == "OFFLINE"
     ext_depts = [d for d in snap["departments"] if not d["inWorkspace"]]
     assert len(ext_depts) == 1
@@ -118,8 +127,8 @@ def test_collector_graceful_offline_fallback(tmp_path) -> None:
         )
 
     assert snap["connection"]["connected"] is False
-    assert snap["kpis"]["totalDepartments"] == 7
-    assert snap["kpis"]["offlineDepartments"] == 7
+    assert snap["kpis"]["totalDepartments"] == 8
+    assert snap["kpis"]["offlineDepartments"] == 8
     assert snap["kpis"]["runningDepartments"] == 0
 
 
@@ -203,7 +212,7 @@ def test_collector_local_sqlite_with_tokens_and_step_count(tmp_path) -> None:
     )
     assert snap["connection"]["connected"] is True
     assert snap["connection"]["source"] == "local_sqlite"
-    assert snap["kpis"]["totalDepartments"] == 7
+    assert snap["kpis"]["totalDepartments"] == 8
     assert snap["kpis"]["totalInputTokens"] == 5000
     assert snap["kpis"]["totalOutputTokens"] == 400
     assert snap["kpis"]["totalCacheReadTokens"] == 20000
@@ -346,4 +355,109 @@ def test_live_activity_probe_and_workspace_uris(tmp_path: Path) -> None:
     assert "VideoIdea" in ws_names
     assert "desktop_pet" in ws_names
     assert ws_names[0] == "VideoIdea"
+
+
+def test_finished_turn_and_dormant_swarm_reconcile_to_idle(tmp_path) -> None:
+    """Verify Orchestrator / finished turns drop cleanly to IDLE (ACTIVE 0) even with fresh tail or stale DB."""
+    import os
+    import time
+
+    db_path = tmp_path / "summaries_idle.db"
+    con = sqlite3.connect(db_path)
+    con.execute(
+        """
+        CREATE TABLE conversation_summaries (
+            conversation_id text PRIMARY KEY,
+            title text NOT NULL DEFAULT '',
+            preview text NOT NULL DEFAULT '',
+            last_modified_time datetime NOT NULL,
+            status text NOT NULL DEFAULT '',
+            project_id text NOT NULL DEFAULT '',
+            agent_name text NOT NULL DEFAULT '',
+            parent_conversation_id text NOT NULL DEFAULT '',
+            not_fully_idle numeric NOT NULL DEFAULT 0,
+            killed numeric NOT NULL DEFAULT 0,
+            step_count integer NOT NULL DEFAULT 0,
+            workspace_uris text NOT NULL DEFAULT ''
+        )
+        """
+    )
+    now_iso = datetime.now(timezone.utc).isoformat()
+    stale_iso = "2026-12-18 12:00:00+00:00"
+    con.executemany(
+        "INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            # Case 1: Just finished turn 0.1s ago (DB=IDLE, transcript ends with terminal PLANNER_RESPONSE DONE)
+            # -> MUST stay IDLE (never falsely promoted to RUNNING!)
+            ("d-orch", "Orchestrator", "Turn ended", now_iso, "CASCADE_RUN_STATUS_IDLE", "proj-1", "", "", 0, 0, 335, '["file:///dev/VideoIdea"]'),
+            # Case 2: Stale DB RUNNING even though transcript already wrote terminal PLANNER_RESPONSE DONE
+            # -> MUST demote to IDLE!
+            ("d-video", "Video Dev", "Stale running", stale_iso, "CASCADE_RUN_STATUS_RUNNING", "proj-1", "", "", 1, 0, 50, '["file:///dev/VideoIdea"]'),
+            # Case 3: Dormant swarm coordinator/worker with stale DB RUNNING & parked wake_mode='mentions'
+            # -> MUST demote to IDLE!
+            ("d-web", "Web Dev", "Dormant swarm", stale_iso, "CASCADE_RUN_STATUS_RUNNING", "proj-1", "", "", 1, 0, 40, '["file:///dev/VideoIdea"]'),
+            # Case 4: Genuinely active turn (DB=RUNNING, last transcript line has tool_calls=True)
+            # -> MUST remain RUNNING!
+            ("47358ded-72cd-475c-a393-992aaa87d1f9", "Plugin Dev", "Working hard", now_iso, "CASCADE_RUN_STATUS_RUNNING", "proj-1", "", "", 1, 0, 20, '["file:///dev/VideoIdea"]'),
+        ],
+    )
+    con.commit()
+    con.close()
+
+    # Case 1 transcript: fresh mtime (now!), terminal PLANNER_RESPONSE DONE without tool_calls
+    orch_logs = tmp_path / "d-orch" / ".system_generated" / "logs"
+    orch_logs.mkdir(parents=True)
+    (orch_logs / "transcript.jsonl").write_text(
+        json.dumps({"step_index": 335, "type": "PLANNER_RESPONSE", "status": "DONE", "content": "Done!"}) + "\n",
+        encoding="utf-8",
+    )
+
+    # Case 2 transcript: terminal PLANNER_RESPONSE DONE without tool_calls (older than now, >= stale_iso)
+    vid_logs = tmp_path / "d-video" / ".system_generated" / "logs"
+    vid_logs.mkdir(parents=True)
+    vid_file = vid_logs / "transcript.jsonl"
+    vid_file.write_text(
+        json.dumps({"step_index": 50, "type": "PLANNER_RESPONSE", "status": "DONE", "content": "All set."}) + "\n",
+        encoding="utf-8",
+    )
+
+    # Case 3: dormant swarm members.json with wake_mode="mentions" and stale transcript (>10s old)
+    web_logs = tmp_path / "d-web" / ".system_generated" / "logs"
+    web_logs.mkdir(parents=True)
+    web_file = web_logs / "transcript.jsonl"
+    web_file.write_text(
+        json.dumps({"step_index": 40, "type": "GENERIC", "status": "DONE", "content": "swarm_wait"}) + "\n",
+        encoding="utf-8",
+    )
+    old_t = time.time() - 120.0
+    os.utime(web_file, (old_t, old_t))
+    web_swarm = tmp_path / "d-web" / ".system_generated" / "swarm"
+    web_swarm.mkdir(parents=True)
+    (web_swarm / "members.json").write_text(
+        json.dumps({"members": {"coordinator": {"conversation_id": "d-web", "wake_mode": "mentions", "killed": False}}}),
+        encoding="utf-8",
+    )
+
+    # Case 4: genuinely active turn calling tools
+    plug_logs = tmp_path / "47358ded-72cd-475c-a393-992aaa87d1f9" / ".system_generated" / "logs"
+    plug_logs.mkdir(parents=True)
+    (plug_logs / "transcript.jsonl").write_text(
+        json.dumps({"step_index": 20, "type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": [{"name": "run_command"}]}) + "\n",
+        encoding="utf-8",
+    )
+
+    snap = collect_office_snapshot(
+        project_id="proj-1",
+        ls_address="",
+        csrf_token="",
+        summaries_db_path=db_path,
+        brain_dir=tmp_path,
+    )
+    by_key = {d["key"]: d for d in snap["departments"]}
+    assert by_key["orchestrator"]["runState"] == "IDLE"
+    assert by_key["video-dev"]["runState"] == "IDLE"
+    assert by_key["web-dev"]["runState"] == "IDLE"
+    assert by_key["plugin-dev"]["runState"] == "RUNNING"
+    assert snap["kpis"]["runningDepartments"] == 1
+
 

@@ -80,7 +80,7 @@ CANONICAL_DEPARTMENTS: list[dict[str, str]] = [
         "zone": "Ops & Infra",
         "icon": "wrench",
         "accent": "#34d399",
-        "role": "Manager repo, Drive sync, Linux/EffectCraft ops & Antigravity plugins",
+        "role": "Manager repo, Drive sync, Linux/EffectCraft ops & dev tooling",
     },
     {
         "key": "chat-handler",
@@ -90,6 +90,16 @@ CANONICAL_DEPARTMENTS: list[dict[str, str]] = [
         "icon": "message",
         "accent": "#fb923c",
         "role": "Multi-platform PR, community dispatch & email/chat triage",
+    },
+    {
+        "key": "plugin-dev",
+        "name": "Plugin Dev",
+        "zhName": "插件研發部",
+        "zone": "Plugin Workshop",
+        "icon": "puzzle",
+        "accent": "#22d3ee",
+        "role": "Antigravity MCP App plugins, desktop pets & UI extensions",
+        "fallbackConversationId": "47358ded-72cd-475c-a393-992aaa87d1f9",
     },
 ]
 
@@ -285,35 +295,215 @@ def _parse_workspace_info(workspace_uris_raw: str | None) -> tuple[str, str]:
     return name, name
 
 
+def _read_last_transcript_entry(transcript_path: Path) -> dict[str, Any] | None:
+    """Fast reverse-seek reader returning the last valid JSON line in transcript.jsonl."""
+    try:
+        size = transcript_path.stat().st_size
+    except OSError:
+        return None
+    if size <= 0:
+        return None
+
+    for chunk_size in (16_384, 131_072):
+        read_len = min(size, chunk_size)
+        try:
+            with transcript_path.open("rb") as f:
+                f.seek(size - read_len)
+                raw = f.read(read_len)
+        except OSError:
+            return None
+        lines = raw.decode("utf-8", errors="ignore").splitlines()
+        # Skip potentially truncated first line if we did not read from offset 0
+        start_idx = 1 if (read_len < size and len(lines) > 1) else 0
+        for line in reversed(lines[start_idx:]):
+            s = line.strip()
+            if not s or not s.startswith("{"):
+                continue
+            try:
+                obj = json.loads(s)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(obj, dict):
+                return obj
+        if read_len >= size:
+            break
+    return None
+
+
+def _is_swarm_member_parked(
+    conversation_id: str,
+    brain_dir: Path,
+    parent_conversation_id: str | None = None,
+) -> bool:
+    """Return True when swarm members.json shows this conversation parked/waiting on the board."""
+    candidate_dirs = [brain_dir / conversation_id]
+    if parent_conversation_id:
+        candidate_dirs.append(brain_dir / parent_conversation_id)
+    for d in candidate_dirs:
+        mp = d / ".system_generated" / "swarm" / "members.json"
+        if not mp.is_file():
+            continue
+        try:
+            data = json.loads(mp.read_text(encoding="utf-8", errors="ignore"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        members = data.get("members")
+        if not isinstance(members, dict):
+            continue
+        for m in members.values():
+            if not isinstance(m, dict):
+                continue
+            if m.get("conversation_id") == conversation_id:
+                if m.get("killed"):
+                    return True
+                wake_mode = str(m.get("wake_mode") or "").lower()
+                if wake_mode in ("mentions", "anything", "waiting", "idle"):
+                    return True
+    return False
+
+
 def _probe_live_activity(
     conversation_id: str | None,
     brain_dir: Path | None,
     now: datetime,
     window_s: float = LIVE_ACTIVITY_WINDOW_S,
 ) -> tuple[bool, datetime | None]:
-    """Detect active disk writes (transcript/steps) so RUNNING updates even if SQLite WAL lags."""
+    """Detect active non-terminal disk writes (transcript/steps) so RUNNING updates despite WAL lag."""
+    is_streaming, _is_terminal, latest_dt, _transcript_dt, _age_s = _probe_transcript_activity(
+        conversation_id, brain_dir, now, window_s=window_s
+    )
+    return is_streaming, latest_dt
+
+
+def _probe_transcript_activity(
+    conversation_id: str | None,
+    brain_dir: Path | None,
+    now: datetime,
+    window_s: float = LIVE_ACTIVITY_WINDOW_S,
+) -> tuple[bool, bool, datetime | None, datetime | None, float | None]:
+    """Inspect transcript.jsonl tail & mtimes to distinguish live turns from finished turns.
+
+    Returns:
+        (is_actively_streaming, is_terminal_turn_end, latest_dt, transcript_dt, age_s)
+    """
     if not conversation_id:
-        return False, None
+        return False, False, None, None, None
     base = brain_dir if brain_dir is not None else DEFAULT_BRAIN_DIR
     sysgen = base / conversation_id / ".system_generated"
-    candidates = (
-        sysgen / "logs" / "transcript.jsonl",
-        sysgen / "logs" / "transcript_full.jsonl",
-        sysgen / "steps",
-    )
+    transcript_path = sysgen / "logs" / "transcript.jsonl"
+    transcript_full_path = sysgen / "logs" / "transcript_full.jsonl"
+    steps_dir = sysgen / "steps"
+
+    transcript_mtime: float | None = None
+    steps_mtime: float | None = None
     latest_mtime: float | None = None
-    for p in candidates:
+
+    for p, tag in (
+        (transcript_path, "t"),
+        (transcript_full_path, "tf"),
+        (steps_dir, "s"),
+    ):
         try:
             mt = p.stat().st_mtime
-            if latest_mtime is None or mt > latest_mtime:
-                latest_mtime = mt
         except OSError:
             continue
+        if tag == "t":
+            transcript_mtime = mt
+        elif tag == "s":
+            steps_mtime = mt
+        if latest_mtime is None or mt > latest_mtime:
+            latest_mtime = mt
+
     if latest_mtime is None:
-        return False, None
+        return False, False, None, None, None
+
     latest_dt = datetime.fromtimestamp(latest_mtime, tz=timezone.utc)
+    transcript_dt = (
+        datetime.fromtimestamp(transcript_mtime, tz=timezone.utc)
+        if transcript_mtime is not None
+        else None
+    )
     age_s = (now - latest_dt).total_seconds()
-    return (0.0 <= age_s <= window_s or age_s < 0.0), latest_dt
+
+    is_terminal_turn_end = False
+    if transcript_mtime is not None:
+        last_entry = _read_last_transcript_entry(transcript_path)
+        if isinstance(last_entry, dict):
+            entry_type = str(last_entry.get("type") or "").upper()
+            entry_status = str(last_entry.get("status") or "").upper()
+            has_tool_calls = bool(last_entry.get("tool_calls"))
+            steps_started_after = (
+                steps_mtime is not None and steps_mtime > transcript_mtime + 1.0
+            )
+            if (
+                entry_type == "PLANNER_RESPONSE"
+                and entry_status == "DONE"
+                and not has_tool_calls
+                and not steps_started_after
+            ):
+                is_terminal_turn_end = True
+
+    is_within_window = age_s <= window_s
+    is_actively_streaming = is_within_window and not is_terminal_turn_end
+    return is_actively_streaming, is_terminal_turn_end, latest_dt, transcript_dt, age_s
+
+
+def _reconcile_run_state(
+    raw_state: str | None,
+    update_time: str | None,
+    conversation_id: str | None,
+    brain_dir: Path | None,
+    now: datetime,
+    parent_conversation_id: str | None = None,
+) -> tuple[str, str | None]:
+    """Reconcile DB/RPC run state with transcript tail & swarm state.
+
+    - Promotes IDLE -> RUNNING when active non-terminal writes happened within LIVE_ACTIVITY_WINDOW_S.
+    - Never promotes a finished turn (terminal PLANNER_RESPONSE DONE with no tool_calls) to RUNNING.
+    - Demotes stale RUNNING -> IDLE when transcript already ended with a terminal PLANNER_RESPONSE
+      (and DB update_time did not jump ahead for a brand-new turn), or when a dormant swarm member
+      is explicitly parked in members.json with no recent writes.
+    """
+    run_state = _normalize_run_state(raw_state)
+    orig_upd_dt = _parse_iso(update_time)
+    resolved_update_time = update_time
+
+    (
+        is_streaming,
+        is_terminal,
+        latest_dt,
+        transcript_dt,
+        age_s,
+    ) = _probe_transcript_activity(conversation_id, brain_dir, now)
+
+    if latest_dt is not None:
+        if orig_upd_dt is None or latest_dt > orig_upd_dt:
+            resolved_update_time = latest_dt.isoformat()
+
+    if run_state == "IDLE" and is_streaming:
+        run_state = "RUNNING"
+    elif run_state == "RUNNING":
+        if is_terminal and transcript_dt is not None:
+            # Only trust DB RUNNING if DB recorded a brand-new turn strictly after transcript finished
+            new_turn_started = (
+                orig_upd_dt is not None
+                and orig_upd_dt > transcript_dt + timedelta(seconds=2.0)
+            )
+            if not new_turn_started:
+                run_state = "IDLE"
+        elif (
+            conversation_id
+            and not is_streaming
+            and age_s is not None
+            and age_s > LIVE_ACTIVITY_WINDOW_S
+        ):
+            base = brain_dir if brain_dir is not None else DEFAULT_BRAIN_DIR
+            if _is_swarm_member_parked(
+                conversation_id, base, parent_conversation_id=parent_conversation_id
+            ):
+                run_state = "IDLE"
+
+    return run_state, resolved_update_time
 
 
 def _load_from_local_sqlite(
@@ -419,7 +609,7 @@ def _assemble_snapshot(
     external_extras: list[dict[str, Any]] = []
     canonical_names = set(_DEPT_LOOKUP.keys())
     canonical_fallback_ids = {
-        d["fallbackConversationId"]
+        d["fallbackConversationId"]: d["name"].lower()
         for d in CANONICAL_DEPARTMENTS
         if d.get("fallbackConversationId")
     }
@@ -432,18 +622,30 @@ def _assemble_snapshot(
         metadata = conv.get("metadata") or {}
         title = (annotations.get("title") or "").strip()
         key_lower = title.lower()
-        if key_lower in canonical_names:
-            prev = by_title.get(key_lower)
-            if prev is None:
-                by_title[key_lower] = conv
-            else:
-                prev_proj = (prev.get("metadata") or {}).get("projectId")
-                cur_proj = metadata.get("projectId")
-                if cur_proj == resolved_project and prev_proj != resolved_project:
-                    by_title[key_lower] = conv
-        elif cid in canonical_fallback_ids:
+        cur_proj = metadata.get("projectId") or ""
+
+        if cid in canonical_fallback_ids:
+            fb_key = canonical_fallback_ids[cid]
+            if fb_key not in by_title:
+                by_title[fb_key] = conv
             continue
-        elif metadata.get("projectId") == resolved_project:
+
+        if key_lower in canonical_names:
+            # Only bind a canonical Cyber Pantheon department if it belongs to the target project
+            # (or has no projectId). Same-titled chats in other workspaces stay in external_extras.
+            if cur_proj == resolved_project or not cur_proj:
+                prev = by_title.get(key_lower)
+                if prev is None:
+                    by_title[key_lower] = conv
+                else:
+                    prev_proj = (prev.get("metadata") or {}).get("projectId") or ""
+                    if cur_proj == resolved_project and prev_proj != resolved_project:
+                        by_title[key_lower] = conv
+                    elif cur_proj == resolved_project:
+                        workspace_extras.append(conv)
+            else:
+                external_extras.append(conv)
+        elif cur_proj == resolved_project:
             workspace_extras.append(conv)
         else:
             external_extras.append(conv)
@@ -498,18 +700,17 @@ def _assemble_snapshot(
         )
         ws_name = (metadata.get("workspaceName") or "").strip() or ws_id
         state = conv.get("state") or {}
-        run_state = _normalize_run_state(state.get("runState"))
-        update_time = _to_iso_z(
+        raw_update_time = _to_iso_z(
             state.get("updateTime") or metadata.get("createTime")
         )
-        # Live filesystem activity probe: catches RUNNING immediately even when SQLite WAL lags
-        is_live_writing, live_dt = _probe_live_activity(cid, brain_dir, now)
-        if live_dt is not None:
-            upd_dt = _parse_iso(update_time)
-            if upd_dt is None or live_dt > upd_dt:
-                update_time = live_dt.isoformat()
-        if is_live_writing and run_state == "IDLE":
-            run_state = "RUNNING"
+        # Reconcile DB/RPC state with live transcript tail & swarm wait status
+        run_state, update_time = _reconcile_run_state(
+            state.get("runState"),
+            raw_update_time,
+            cid,
+            brain_dir,
+            now,
+        )
         status_counts[run_state] = status_counts.get(run_state, 0) + 1
         summary = (state.get("summary") or "").strip()
         step_count = conv.get("stepCount")
@@ -527,17 +728,17 @@ def _assemble_snapshot(
         for ch in children:
             ch_id = ch.get("id") or ""
             ch_state = ch.get("state") or {}
-            ch_run = _normalize_run_state(ch_state.get("runState"))
-            ch_upd = _to_iso_z(
+            ch_raw_upd = _to_iso_z(
                 ch_state.get("updateTime") or (ch.get("metadata") or {}).get("createTime")
             )
-            ch_live, ch_live_dt = _probe_live_activity(ch_id, brain_dir, now)
-            if ch_live_dt is not None:
-                ch_upd_dt = _parse_iso(ch_upd)
-                if ch_upd_dt is None or ch_live_dt > ch_upd_dt:
-                    ch_upd = ch_live_dt.isoformat()
-            if ch_live and ch_run == "IDLE":
-                ch_run = "RUNNING"
+            ch_run, ch_upd = _reconcile_run_state(
+                ch_state.get("runState"),
+                ch_raw_upd,
+                ch_id,
+                brain_dir,
+                now,
+                parent_conversation_id=cid,
+            )
             ch_dt = _parse_iso(ch_upd)
             if ch_run in ("RUNNING", "CANCELLING"):
                 active_cnt += 1

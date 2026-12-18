@@ -91,8 +91,8 @@ def office_app_html() -> str:
     name="open_office",
     title="Cyber Pantheon Office",
     description=(
-        "Open the Cyber Pantheon Office dashboard showing all 7 departments "
-        "(Orchestrator, Video Dev, Web Dev, Game Dev, Game Artist, Tech Support, Chat Handler), "
+        "Open the Cyber Pantheon Office dashboard showing all 8 departments "
+        "(Orchestrator, Video Dev, Web Dev, Game Dev, Game Artist, Tech Support, Chat Handler, Plugin Dev), "
         "live run states, active/total subagent counts, and activity analytics."
     ),
     meta=PANE_META,

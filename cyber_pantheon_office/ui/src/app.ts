@@ -133,6 +133,7 @@ const DEFAULT_THEME: Record<string, ThemeKey> = {
   'game-artist': 'cozy_wood',
   'tech-support': 'midnight_neon',
   'chat-handler': 'cozy_wood',
+  'plugin-dev': 'cyber_violet',
 };
 const DEFAULT_DECO: Record<ThemeKey, DecoKey[]> = {
   cozy_wood: ['plants', 'bookshelves', 'cat_tree'],
@@ -141,6 +142,7 @@ const DEFAULT_DECO: Record<ThemeKey, DecoKey[]> = {
 };
 
 const WORKING_FRESH_MS = 120_000; // RUNNING + no update > 2m => thinking
+const REFRESH_TIMEOUT_MS = 8_000; // Prevent hung MCP calls from deadlocking isRefreshing
 const MAX_SEATS = 6; // 1 lead + up to 5 subagents
 const SG = PIXEL_LAYOUT.seat_grid;
 const SLOTS: Array<[number, number]> = Array.from({ length: MAX_SEATS }, (_, i) => [
@@ -156,7 +158,14 @@ let statusFilter: StatusFilter = 'all';
 let openDeptKey: string | null = null;
 let autoRefreshSec: 0 | 5 | 10 = 5;
 let refreshTimer: number | null = null;
+let watchdogTimer: number | null = null;
 let isRefreshing = false;
+let refreshSeq = 0;
+let inFlightStartedAt = 0;
+let lastPollAttemptAt = 0;
+let consecutivePollErrors = 0;
+let lastPollError: string | null = null;
+let hostConnected = false;
 let shellMounted = false;
 let lastTriggerEl: HTMLElement | null = null;
 let copyFeedback = '';
@@ -183,7 +192,7 @@ const roomNodes = new Map<string, HTMLElement>();
 const roomSigs = new Map<string, string>();
 const prefsMem: Record<string, RoomPrefs> = {};
 
-const app = new App({ name: 'Cyber Pantheon Office', version: '2.1.0' }, {});
+const app = new App({ name: 'Cyber Pantheon Office', version: '2.2.0' }, {});
 
 function loadSavedLang(): Lang {
   try {
@@ -697,8 +706,12 @@ function updateChrome(snap: OfficeSnapshot): void {
 
   const badge = document.getElementById('conn-badge');
   if (badge) {
-    badge.textContent = snap.connection.connected ? dict.live : dict.offline;
-    badge.classList.toggle('offline', !snap.connection.connected);
+    const isOffline = !snap.connection.connected;
+    const isRetrying = !isOffline && consecutivePollErrors >= 2;
+    badge.textContent = isOffline ? dict.offline : isRetrying ? dict.retrying : dict.live;
+    badge.classList.toggle('offline', isOffline);
+    badge.classList.toggle('retrying', isRetrying);
+    badge.title = isRetrying && lastPollError ? lastPollError : '';
   }
   const sub = document.getElementById('brand-sub');
   if (sub) {
@@ -1304,8 +1317,32 @@ if (sheetDialog) {
   });
 }
 
+function canPollLive(): boolean {
+  const w = window as unknown as { __MOCK_REFRESH__?: () => Promise<OfficeSnapshot> };
+  return hostConnected || Boolean(w.__MOCK_REFRESH__);
+}
+
+function handleResumeRefresh(reason: string): void {
+  if (document.hidden || autoRefreshSec <= 0 || !canPollLive()) return;
+  scheduleAutoRefresh();
+  if (Date.now() - lastPollAttemptAt >= 1200) {
+    void triggerRefresh(reason);
+  }
+}
+
 document.addEventListener('visibilitychange', () => {
   document.querySelectorAll('.stage').forEach((s) => s.classList.toggle('paused', document.hidden));
+  if (!document.hidden) {
+    handleResumeRefresh('visibility');
+  }
+});
+
+window.addEventListener('focus', () => {
+  handleResumeRefresh('focus');
+});
+
+window.addEventListener('pageshow', () => {
+  handleResumeRefresh('pageshow');
 });
 
 document.addEventListener('click', async (e) => {
@@ -1341,7 +1378,7 @@ document.addEventListener('click', async (e) => {
   }
 
   if (target.closest('#btn-refresh')) {
-    void triggerRefresh();
+    void triggerRefresh('manual');
     return;
   }
 
@@ -1393,37 +1430,129 @@ document.addEventListener('click', async (e) => {
   }
 });
 
-// ── Zero-Token Live Polling via App-Only MCP Tool ────────────────────────────
-async function triggerRefresh(): Promise<void> {
-  if (isRefreshing) return;
+// ── Zero-Token Self-Healing Live Polling via App-Only MCP Tool ───────────────
+async function callRefreshWithTimeout(): Promise<OfficeSnapshot> {
+  const w = window as unknown as {
+    __MOCK_REFRESH__?: () => Promise<OfficeSnapshot>;
+  };
+  let timerId: number | null = null;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timerId = window.setTimeout(() => reject(new Error('Refresh request timed out')), REFRESH_TIMEOUT_MS);
+  });
+
+  try {
+    if (w.__MOCK_REFRESH__) {
+      return await Promise.race([w.__MOCK_REFRESH__(), timeoutPromise]);
+    }
+    const res = await Promise.race([
+      app.callServerTool(
+        { name: 'refresh_office_state', arguments: {} },
+        { timeout: REFRESH_TIMEOUT_MS }
+      ),
+      timeoutPromise,
+    ]);
+    if (res?.isError) {
+      const msg =
+        res.content
+          ?.map((c) => ('text' in c && typeof c.text === 'string' ? c.text : ''))
+          .filter(Boolean)
+          .join(' ') || 'refresh_office_state returned isError';
+      throw new Error(msg);
+    }
+    const nextSnap = (res?.structuredContent ??
+      (res as unknown as Record<string, unknown>)?.structured_content) as OfficeSnapshot | undefined;
+    if (!nextSnap) {
+      throw new Error('Empty telemetry snapshot from refresh_office_state');
+    }
+    return nextSnap;
+  } finally {
+    if (timerId !== null) window.clearTimeout(timerId);
+  }
+}
+
+function scheduleNextPoll(): void {
+  if (refreshTimer !== null) {
+    window.clearTimeout(refreshTimer);
+    refreshTimer = null;
+  }
+  if (autoRefreshSec <= 0 || !canPollLive()) return;
+  const baseMs = autoRefreshSec * 1000;
+  // Fast automatic recovery retry after transient MCP server restart (e.g. RefreshMcpServers)
+  const delayMs =
+    consecutivePollErrors > 0
+      ? Math.min(baseMs, 2000 * Math.min(consecutivePollErrors, 3))
+      : baseMs;
+  refreshTimer = window.setTimeout(() => {
+    refreshTimer = null;
+    if (autoRefreshSec <= 0) return;
+    if (!document.hidden) {
+      void triggerRefresh('timer');
+    } else {
+      scheduleNextPoll();
+    }
+  }, delayMs);
+}
+
+async function triggerRefresh(_reason = 'poll'): Promise<void> {
+  const now = Date.now();
+  // Guard against concurrent polls while auto-recovering if an older call ever hung past timeout
+  if (isRefreshing && now - inFlightStartedAt < REFRESH_TIMEOUT_MS + 1_500) {
+    return;
+  }
+  const mySeq = ++refreshSeq;
   isRefreshing = true;
+  inFlightStartedAt = now;
+  lastPollAttemptAt = now;
   if (currentSnapshot) updateChrome(currentSnapshot);
   try {
-    const res = await app.callServerTool({
-      name: 'refresh_office_state',
-      arguments: {},
-    });
-    if (res?.structuredContent) {
-      currentSnapshot = res.structuredContent as unknown as OfficeSnapshot;
+    const nextSnap = await callRefreshWithTimeout();
+    if (mySeq === refreshSeq) {
+      currentSnapshot = nextSnap;
+      consecutivePollErrors = 0;
+      lastPollError = null;
     }
-  } catch {
-    // Keep last good snapshot on transient abort.
+  } catch (err) {
+    if (mySeq === refreshSeq) {
+      consecutivePollErrors++;
+      lastPollError = err instanceof Error ? err.message : String(err);
+      console.warn('[cp-office] refresh failed:', lastPollError);
+    }
   } finally {
-    isRefreshing = false;
+    if (mySeq === refreshSeq) {
+      isRefreshing = false;
+    }
     renderAll();
+    scheduleNextPoll();
   }
 }
 
 function scheduleAutoRefresh(): void {
-  if (refreshTimer !== null) {
-    window.clearInterval(refreshTimer);
-    refreshTimer = null;
+  if (watchdogTimer !== null) {
+    window.clearInterval(watchdogTimer);
+    watchdogTimer = null;
   }
-  if (autoRefreshSec > 0) {
-    refreshTimer = window.setInterval(() => {
-      if (!document.hidden) void triggerRefresh();
-    }, autoRefreshSec * 1000);
+  if (autoRefreshSec <= 0) {
+    if (refreshTimer !== null) {
+      window.clearTimeout(refreshTimer);
+      refreshTimer = null;
+    }
+    return;
   }
+  scheduleNextPoll();
+  // Watchdog heartbeat ensures background-tab throttling or dropped timers can never permanently freeze UPD
+  const watchdogMs = Math.max(2500, autoRefreshSec * 1000);
+  watchdogTimer = window.setInterval(() => {
+    if (autoRefreshSec <= 0 || document.hidden || !canPollLive()) return;
+    const now = Date.now();
+    if (isRefreshing && now - inFlightStartedAt >= REFRESH_TIMEOUT_MS + 1_500) {
+      isRefreshing = false;
+      void triggerRefresh('watchdog-timeout');
+      return;
+    }
+    if (!isRefreshing && now - lastPollAttemptAt >= autoRefreshSec * 1000) {
+      void triggerRefresh('watchdog');
+    }
+  }, watchdogMs);
 }
 
 function applyHostContext(ctx: ReturnType<App['getHostContext']>): void {
@@ -1442,8 +1571,13 @@ app.ontoolinput = () => {
 };
 
 app.ontoolresult = (result) => {
-  if (result?.structuredContent) {
-    currentSnapshot = result.structuredContent as unknown as OfficeSnapshot;
+  const snap = (result?.structuredContent ??
+    (result as unknown as Record<string, unknown>)?.structured_content) as OfficeSnapshot | undefined;
+  if (snap) {
+    currentSnapshot = snap;
+    consecutivePollErrors = 0;
+    lastPollError = null;
+    lastPollAttemptAt = Date.now();
     renderAll();
     scheduleAutoRefresh();
   }
@@ -1457,6 +1591,7 @@ async function bootstrap(): Promise<void> {
   const w = window as unknown as {
     __PREVIEW_SNAPSHOT__?: OfficeSnapshot;
     __PUSH_SNAPSHOT__?: (s: OfficeSnapshot) => void;
+    __MOCK_REFRESH__?: () => Promise<OfficeSnapshot>;
   };
   w.__PUSH_SNAPSHOT__ = (snap: OfficeSnapshot) => {
     currentSnapshot = snap;
@@ -1464,6 +1599,7 @@ async function bootstrap(): Promise<void> {
   };
   if (w.__PREVIEW_SNAPSHOT__) {
     currentSnapshot = w.__PREVIEW_SNAPSHOT__;
+    lastPollAttemptAt = Date.now();
     renderAll();
     const q = new URLSearchParams(location.search);
     if (q.get('lang') === 'zh-TW' || q.get('lang') === 'en' || q.get('lang') === 'ja') {
@@ -1480,15 +1616,19 @@ async function bootstrap(): Promise<void> {
     if (q.get('open')) {
       openSheet(q.get('open')!);
     }
+    if (w.__MOCK_REFRESH__) {
+      scheduleAutoRefresh();
+    }
     return;
   }
   try {
     await app.connect();
+    hostConnected = true;
     applyHostContext(app.getHostContext());
     if (!currentSnapshot) {
-      await triggerRefresh();
-      scheduleAutoRefresh();
+      await triggerRefresh('init');
     }
+    scheduleAutoRefresh();
   } catch (err) {
     const root = document.getElementById('app');
     if (root) {

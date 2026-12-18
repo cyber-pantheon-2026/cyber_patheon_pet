@@ -12,6 +12,7 @@ export interface Dict {
   brandSubPrefix: string;
   zeroToken: string;
   live: string;
+  retrying: string;
   offline: string;
   upd: string;
   off: string;
@@ -92,6 +93,7 @@ export const I18N: Record<Lang, Dict> = {
     brandSubPrefix: '星界萬神殿像素辦公室',
     zeroToken: '零 Token 即時輪詢',
     live: '連線中',
+    retrying: '重連中',
     offline: '離線',
     upd: '更新',
     off: '停止',
@@ -214,13 +216,19 @@ export const I18N: Record<Lang, Dict> = {
         name: 'TECH SUPPORT',
         sub: '技術基建部',
         zone: '維運機房',
-        role: 'Manager 倉庫、雲端同步、Linux/EffectCraft 維運與 Antigravity 插件',
+        role: 'Manager 倉庫、雲端同步、Linux/EffectCraft 維運與開發工具鏈',
       },
       'chat-handler': {
         name: 'CHAT HANDLER',
         sub: '社群通訊部',
         zone: '公關櫃檯',
         role: '多平台公關發布、社群調度與郵件/對話分流',
+      },
+      'plugin-dev': {
+        name: 'PLUGIN DEV',
+        sub: '插件研發部',
+        zone: '插件工坊',
+        role: 'Antigravity MCP App 插件、桌寵擴充與互動 UI 系統開發',
       },
     },
   },
@@ -229,6 +237,7 @@ export const I18N: Record<Lang, Dict> = {
     brandSubPrefix: 'Pixel Office Simulation',
     zeroToken: 'Zero Token Refresh',
     live: 'LIVE',
+    retrying: 'RETRY',
     offline: 'OFFLINE',
     upd: 'UPD',
     off: 'OFF',
@@ -351,13 +360,19 @@ export const I18N: Record<Lang, Dict> = {
         name: 'TECH SUPPORT',
         sub: 'Infra & Ops',
         zone: 'Ops & Infra',
-        role: 'Manager repo, Drive sync, Linux/EffectCraft ops & Antigravity plugins',
+        role: 'Manager repo, Drive sync, Linux/EffectCraft ops & dev tooling',
       },
       'chat-handler': {
         name: 'CHAT HANDLER',
         sub: 'Comms & PR',
         zone: 'Comms Desk',
         role: 'Multi-platform PR, community dispatch & email/chat triage',
+      },
+      'plugin-dev': {
+        name: 'PLUGIN DEV',
+        sub: 'Plugin Engineering',
+        zone: 'Plugin Workshop',
+        role: 'Antigravity MCP App plugins, desktop pets & UI extensions',
       },
     },
   },
@@ -366,6 +381,7 @@ export const I18N: Record<Lang, Dict> = {
     brandSubPrefix: '星界パンテオン・ピクセルオフィス',
     zeroToken: 'ゼロトークン自動更新',
     live: '接続中',
+    retrying: '再接続',
     offline: 'オフライン',
     upd: '更新',
     off: '停止',
@@ -488,13 +504,19 @@ export const I18N: Record<Lang, Dict> = {
         name: 'TECH SUPPORT',
         sub: '技術基盤部',
         zone: 'インフラ運用室',
-        role: 'Managerリポジトリ・Drive同期・Linux/EffectCraft運用・プラグイン開発',
+        role: 'Managerリポジトリ・Drive同期・Linux/EffectCraft運用・開発ツール',
       },
       'chat-handler': {
         name: 'CHAT HANDLER',
         sub: '広報連絡部',
         zone: 'コミュニケーションデスク',
         role: 'マルチプラットフォーム広報・コミュニティ対応・メール/チャット整理',
+      },
+      'plugin-dev': {
+        name: 'PLUGIN DEV',
+        sub: 'プラグイン開発部',
+        zone: 'プラグイン工房',
+        role: 'Antigravity MCP App プラグイン・デスクトップペット・UI拡張開発',
       },
     },
   },

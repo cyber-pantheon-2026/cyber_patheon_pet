@@ -101,6 +101,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   vertical-align: 1px;
 }
 .live.offline { background: var(--po-offline); color: #fff; }
+.live.retrying { background: var(--po-thinking); color: #201405; }
 .live::before { content: ''; width: 4px; height: 4px; background: #eaffef; animation: blink 1s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 
