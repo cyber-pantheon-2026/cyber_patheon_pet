@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Cyber Pantheon Office · Pixel Office Simulation (mock)</title>
+<!-- Preview only. In the MCP App bundle, fonts must be inlined (see spec §7.2); these degrade to system fonts. -->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=DotGothic16&display=swap" />
+<style>
+/*__VFX_CSS__*/
+
+/* ── Office chrome tokens (map to host vars first, see spec §7.1) ─────────── */
+:root {
+  --po-bg: var(--color-background-primary, #17111f);
+  --po-panel: var(--color-background-secondary, #211829);
+  --po-card: var(--color-background-tertiary, #2a1f35);
+  --po-line: #3e2d4d;
+  --po-line-hi: #5a4470;
+  --po-outline: #2b1d2e;
+  --po-text: var(--color-text-primary, #f4ead8);
+  --po-text-2: var(--color-text-secondary, #b9a9c4);
+  --po-text-3: var(--color-text-tertiary, #8a7a98);
+  --po-working: #3fbf6f;
+  --po-idle: #7c86a0;
+  --po-thinking: #f5a623;
+  --po-offline: #c2504a;
+  --po-focus: #ffd666;
+  --po-font-px: 'Silkscreen', 'DotGothic16', ui-monospace, monospace;
+  --po-font-cjk-px: 'DotGothic16', 'Silkscreen', ui-monospace, monospace;
+  --po-font: var(--font-sans, system-ui, -apple-system, 'Noto Sans TC', sans-serif);
+  --step: 2px;  /* pixel-corner step */
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: var(--po-bg); color: var(--po-text); font: 13px/1.45 var(--po-font); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--po-focus); outline-offset: 2px; }
+
+/* Pixel-cornered surfaces: hard 2px stepped corners instead of border-radius */
+.px-box { background: var(--po-card); box-shadow: 0 0 0 2px var(--po-outline), inset 2px 2px 0 rgb(255 255 255 / .06), inset -2px -2px 0 rgb(0 0 0 / .25);
+  clip-path: polygon(0 var(--step), var(--step) var(--step), var(--step) 0, calc(100% - var(--step)) 0, calc(100% - var(--step)) var(--step), 100% var(--step),
+    100% calc(100% - var(--step)), calc(100% - var(--step)) calc(100% - var(--step)), calc(100% - var(--step)) 100%, var(--step) 100%, var(--step) calc(100% - var(--step)), 0 calc(100% - var(--step))); }
+
+.shell { max-width: 1380px; margin: 0 auto; padding: 14px; display: grid; gap: 12px; }
+
+/* Top bar */
+.topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; background: var(--po-panel); border: 2px solid var(--po-line); }
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand-mark { width: 32px; height: 32px; image-rendering: pixelated; background: var(--brand-sprite) 0 0 / 320px 32px no-repeat; border: 2px solid var(--po-outline); background-color: #3a2a48; }
+.brand-title { font: 700 14px/1.1 var(--po-font-px); letter-spacing: .04em; }
+.brand-sub { font: 12px/1.3 var(--po-font-cjk-px); color: var(--po-text-2); }
+.live { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; padding: 2px 6px; font: 700 10px/1 var(--po-font-px); color: #0f2a1a; background: var(--po-working); box-shadow: 0 0 0 2px var(--po-outline); vertical-align: 2px; }
+.live::before { content: ''; width: 4px; height: 4px; background: #eaffef; animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.controls { display: flex; align-items: center; gap: 8px; font: 11px var(--po-font-px); color: var(--po-text-3); }
+.pbtn { padding: 6px 10px; font: 700 11px/1 var(--po-font-px); background: #3a2a48; box-shadow: 0 0 0 2px var(--po-outline), inset 0 -2px 0 rgb(0 0 0 / .35), inset 0 2px 0 rgb(255 255 255 / .08); border: 0; }
+.pbtn:hover { background: #4a3660; }
+.pbtn:active { box-shadow: 0 0 0 2px var(--po-outline), inset 0 2px 0 rgb(0 0 0 / .35); transform: translateY(1px); }
+
+/* Filter bar */
+.filterbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.seg { display: inline-flex; gap: 6px; }
+.seg button { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border: 0; background: var(--po-panel); color: var(--po-text-2);
+  font: 700 11px/1 var(--po-font-px); letter-spacing: .04em; box-shadow: 0 0 0 2px var(--po-line); }
+.seg button .n { padding: 2px 5px; background: var(--po-bg); color: var(--po-text); font-variant-numeric: tabular-nums; }
+.seg button[aria-pressed="true"] { background: #4a3660; color: var(--po-text); box-shadow: 0 0 0 2px var(--po-focus), inset 0 -2px 0 rgb(0 0 0 / .35); }
+.seg button:hover:not([aria-pressed="true"]) { color: var(--po-text); box-shadow: 0 0 0 2px var(--po-line-hi); }
+.summary-line { font: 11px var(--po-font-px); color: var(--po-text-3); }
+.summary-line b { color: var(--po-text); font-weight: 700; }
+
+/* Room grid */
+.grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 472px), 1fr)); }
+.room { position: relative; display: grid; gap: 10px; padding: 12px; --accent: #fbbf24; }
+.room.selected .vfx-cursor { display: block; }
+.room .vfx-cursor { display: none; }
+.room-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.room-name { font: 700 13px/1.1 var(--po-font-px); letter-spacing: .03em; display: flex; align-items: center; gap: 8px; }
+.room-name::before { content: ''; width: 8px; height: 8px; background: var(--accent); box-shadow: 0 0 0 2px var(--po-outline); }
+.room-zh { font: 12px/1.2 var(--po-font-cjk-px); color: var(--po-text-2); margin-top: 3px; }
+.state-tag { padding: 3px 6px; font: 700 10px/1 var(--po-font-px); box-shadow: 0 0 0 2px var(--po-outline); color: #1a1220; }
+.state-tag.RUNNING { background: var(--po-working); } .state-tag.IDLE { background: var(--po-idle); }
+.state-tag.CANCELLING { background: var(--po-thinking); } .state-tag.OFFLINE { background: var(--po-offline); color: #fff; }
+
+/* The stage: 224x144 logical px (game-art-director room), scaled by an INTEGER factor via JS (--s) */
+.stage-btn { all: unset; display: block; cursor: pointer; position: relative; }
+.stage-btn:focus-visible { outline: 2px solid var(--po-focus); outline-offset: 3px; }
+.stage-wrap { position: relative; width: 100%; height: calc(144px * var(--s, 2)); overflow: hidden; box-shadow: 0 0 0 2px var(--po-outline);
+  /* letterbox = theme outline colour + 2px pixel checker, so non-integer leftovers read as a frame, not as dead space */
+  background: repeating-conic-gradient(rgb(255 255 255 / .03) 0 25%, transparent 0 50%) 0 0 / 4px 4px, var(--letterbox, #0d0a12); }
+.stage { position: absolute; left: 50%; top: 0; width: 224px; height: 144px; transform-origin: top center; transform: translateX(-50%) scale(var(--s, 2));
+  image-rendering: pixelated; overflow: hidden; }
+.stage img, .stage .sprite { image-rendering: pixelated; }
+.stage .obj { position: absolute; display: block; max-width: none; }
+/* monitors_strip: 48x48 x4 (idle f0, active f1-3 @6fps) */
+.stage .mon { --fw: 48; --fh: 48; --f0: 0; --n: 1; animation: none; }
+.stage .mon.on { --f0: 1; --n: 3; --fps: 6; animation: sprite-play .5s steps(3) infinite; }
+/* neon_sign_strip: 32x16 x3, sequence 0,0,0,1,0,2 @8fps */
+.stage .neon { --fw: 32; --fh: 16; animation: neon-flicker .75s step-end infinite; }
+@keyframes neon-flicker { 0% { background-position-x: 0; } 50% { background-position-x: -32px; } 66.667% { background-position-x: 0; }
+  83.333% { background-position-x: -64px; } 100% { background-position-x: 0; } }
+.stage.offline { filter: brightness(.45) saturate(.5); }
+.stage .plaque { position: absolute; right: 3px; bottom: 3px; padding: 1px 2px; font: 700 5px/1 var(--po-font-px); color: #1a1220; background: #ffd666; box-shadow: 0 0 0 1px var(--po-outline); }
+.stage .nameplate { position: absolute; width: 6px; height: 2px; box-shadow: 0 0 0 1px var(--po-outline); }
+.offline-sign { position: absolute; inset: 0; display: grid; place-items: center; font: 700 12px var(--po-font-px); color: #fff; letter-spacing: .1em; text-shadow: 2px 2px 0 var(--po-outline); }
+
+.room-desc { color: var(--po-text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.9em; }
+.room-ctrl { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.swatches { display: inline-flex; gap: 6px; }
+.swatch { width: 18px; height: 18px; border: 0; box-shadow: 0 0 0 2px var(--po-outline); }
+.swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--po-outline), 0 0 0 4px var(--po-focus); }
+.swatch.cozy_wood { background: linear-gradient(135deg, #e8d6b8 50%, #b07648 50%); }
+.swatch.cyber_violet { background: linear-gradient(135deg, #b28cff 50%, #34284f 50%); }
+.swatch.midnight_neon { background: linear-gradient(135deg, #58ecff 50%, #ff4fd8 50%); }
+.decos { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.deco { padding: 3px 6px; border: 0; font: 700 9px/1 var(--po-font-px); background: var(--po-bg); color: var(--po-text-3); box-shadow: 0 0 0 2px var(--po-line); }
+.deco[aria-pressed="true"] { color: var(--po-text); background: #3a2a48; box-shadow: 0 0 0 2px var(--po-line-hi); }
+.room-foot { display: flex; justify-content: space-between; gap: 8px; font: 10px var(--po-font-px); color: var(--po-text-3); font-variant-numeric: tabular-nums; }
+.room-foot b { color: var(--po-text); }
+
+/* Bottom sheet skin (motion lives in vfx.css) */
+.sheet:focus, .sheet:focus-visible { outline: none; }
+.sheet-panel { background: var(--po-panel); color: var(--po-text); box-shadow: 0 -2px 0 2px var(--po-outline), 0 -20px 60px rgb(0 0 0 / .5); }
+.sheet-grabber { color: var(--po-text-2); }
+.sh-head { display: flex; align-items: center; gap: 12px; padding: 4px 0 12px; border-bottom: 2px solid var(--po-line); }
+.sh-head .mini { width: 112px; height: 72px; flex: none; overflow: hidden; position: relative; box-shadow: 0 0 0 2px var(--po-outline); }
+.sh-head .mini .stage { transform: translateX(-50%) scale(.5); image-rendering: auto; }
+.sh-title { font: 700 16px/1.1 var(--po-font-px); }
+.sh-sub { font: 12px var(--po-font-cjk-px); color: var(--po-text-2); margin-top: 4px; }
+.sh-close { margin-left: auto; }
+.sheet-section { padding: 14px 0; border-bottom: 2px dashed var(--po-line); }
+.sheet-section h3 { font: 700 11px/1 var(--po-font-px); letter-spacing: .06em; color: var(--po-text-2); margin-bottom: 10px; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; }
+.kv dt { font: 10px var(--po-font-px); color: var(--po-text-3); padding-top: 2px; }
+.kv dd { overflow-wrap: anywhere; }
+.code { font: 11px ui-monospace, monospace; background: var(--po-bg); padding: 2px 5px; box-shadow: 0 0 0 1px var(--po-line); }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.kpi { padding: 10px; }
+.kpi .l { font: 9px var(--po-font-px); color: var(--po-text-3); letter-spacing: .04em; }
+.kpi .v { font: 700 22px/1.1 var(--po-font-px); margin-top: 4px; font-variant-numeric: tabular-nums; }
+.kpi .s { font: 9px var(--po-font-px); color: var(--po-text-3); margin-top: 2px; }
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.chart { padding: 10px 12px 12px; }
+.chart h4 { font: 700 10px/1 var(--po-font-px); color: var(--po-text-2); margin-bottom: 10px; display: flex; justify-content: space-between; }
+.chart h4 small { font-weight: 400; color: var(--po-text-3); }
+/* unit chart: one 8x8 block per subagent */
+.units { display: flex; flex-wrap: wrap; gap: 2px; }
+.unit { width: 10px; height: 10px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .35), inset 1px 1px 0 rgb(255 255 255 / .25); }
+.unit.RUNNING { background: var(--po-working); } .unit.IDLE { background: var(--po-idle); } .unit.CANCELLING { background: var(--po-thinking); }
+.legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; font: 9px var(--po-font-px); color: var(--po-text-3); }
+.legend i { display: inline-block; width: 8px; height: 8px; margin-right: 4px; vertical-align: -1px; }
+/* histogram: stacked 4px blocks, crisp */
+.hist { display: grid; grid-template-columns: repeat(12, 1fr); align-items: end; gap: 3px; height: 72px; border-bottom: 2px solid var(--po-line-hi); }
+.hcol { display: flex; flex-direction: column-reverse; gap: 2px; }
+.hcol i { height: 6px; background: var(--accent); box-shadow: inset 0 -1px 0 rgb(0 0 0 / .35); }
+.hcol i.run { background: var(--po-working); }
+.haxis { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; font: 8px var(--po-font-px); color: var(--po-text-3); margin-top: 4px; text-align: center; }
+/* org bars */
+.bars { display: grid; gap: 5px; }
+.bar { display: grid; grid-template-columns: 82px 1fr 36px; align-items: center; gap: 6px; font: 9px var(--po-font-px); color: var(--po-text-3); }
+.bar.me { color: var(--po-text); }
+.bar .track { height: 8px; background: var(--po-bg); box-shadow: 0 0 0 1px var(--po-line); position: relative; }
+.bar .fill { position: absolute; inset: 0 auto 0 0; background: var(--c); }
+.bar .fill.act { background: repeating-linear-gradient(90deg, #eaffef 0 2px, transparent 2px 4px); opacity: .7; }
+.bar .num { text-align: right; font-variant-numeric: tabular-nums; }
+.na { display: grid; gap: 4px; padding: 10px 12px; }
+.na .v { font: 700 18px var(--po-font-px); color: var(--po-text-3); }
+.na p { color: var(--po-text-3); font-size: 12px; }
+.subs { display: grid; gap: 4px; }
+.sub { display: grid; grid-template-columns: 24px 1fr auto auto; align-items: center; gap: 10px; padding: 6px 8px; background: var(--po-card); box-shadow: 0 0 0 1px var(--po-line); }
+.sub .head { width: 24px; height: 24px; background-repeat: no-repeat; background-size: 240px 24px; image-rendering: pixelated; box-shadow: 0 0 0 1px var(--po-outline); background-color: #3a2a48; }
+.sub .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub .id { font: 10px ui-monospace, monospace; color: var(--po-text-3); }
+.sub .t { font: 10px var(--po-font-px); color: var(--po-text-3); font-variant-numeric: tabular-nums; }
+.sub .st { position: relative; width: 14px; height: 14px; }
+.sub .st .sprite { left: 0; top: 0; margin: 0; }
+</style>
+</head>
+<body>
+<div class="shell" id="app"></div>
+<dialog class="sheet" id="sheet" aria-labelledby="sh-title"><div class="sheet-panel" id="sheet-panel"></div></dialog>
+<script>
+const SNAP = /*__SNAPSHOT__*/null;
+const ASSETS = /*__ASSETS__*/null;
+const LAYOUT = /*__LAYOUT__*/null;
+const CHARS = /*__CHARS__*/null;
+
+// Freeze "now" to the snapshot time so relative times in the mock stay truthful.
+const NOW = Date.parse(SNAP.generatedAt);
+const CAST = ['gemini', 'chatgpt', 'claude'];
+const THEMES = ['cozy_wood', 'cyber_violet', 'midnight_neon'];
+const DECOS = ['plants', 'coffee_bar', 'cat_tree', 'neon_sign', 'bookshelves'];
+const DECO_LABEL = { plants: 'PLANT', coffee_bar: 'COFFEE', cat_tree: 'CAT', neon_sign: 'NEON', bookshelves: 'BOOKS' };
+const DEFAULT_THEME = { orchestrator: 'cyber_violet', 'video-dev': 'midnight_neon', 'web-dev': 'cyber_violet', 'game-dev': 'midnight_neon',
+  'game-artist': 'cozy_wood', 'tech-support': 'midnight_neon', 'chat-handler': 'cozy_wood' };
+const DEFAULT_DECO = { cozy_wood: ['plants', 'bookshelves', 'cat_tree'], cyber_violet: ['plants', 'neon_sign', 'coffee_bar'], midnight_neon: ['neon_sign', 'coffee_bar', 'plants'] };
+const WORKING_FRESH_MS = 120000;   // RUNNING + updated < 2 min = typing; older = thinking (UI heuristic)
+const MAX_SEATS = 6;               // 1 lead + 5 subagents fit the 192x120 stage
+
+let filter = 'workspace';
+let selected = null;
+
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function rel(iso) { if (!iso) return '—'; const d = Math.max(0, (NOW - Date.parse(iso)) / 1000);
+  if (d < 10) return 'now'; if (d < 60) return `${d | 0}s`; const m = d / 60 | 0; if (m < 60) return `${m}m`; const h = m / 60 | 0; return h < 24 ? `${h}h` : `${h / 24 | 0}d`; }
+
+// ── Persistence (localStorage may be blocked inside the MCP iframe) ──
+const mem = {};
+function prefs(key) {
+  if (mem[key]) return mem[key];
+  let p = null; try { p = JSON.parse(localStorage.getItem('cp-office:room:' + key)); } catch {}
+  const theme = p?.theme || DEFAULT_THEME[key] || 'cozy_wood';
+  return (mem[key] = { theme, deco: p?.deco || Object.fromEntries(DECOS.map((d) => [d, DEFAULT_DECO[theme].includes(d)])) });
+}
+function savePrefs(key) { try { localStorage.setItem('cp-office:room:' + key, JSON.stringify(mem[key])); } catch {} }
+
+// ── State mapping (spec §3.3) ──
+function seatState(runState, updateTime) {
+  if (runState === 'RUNNING') return (NOW - Date.parse(updateTime || 0)) < WORKING_FRESH_MS ? 'working' : 'thinking';
+  if (runState === 'CANCELLING') return 'thinking';
+  return 'idle';
+}
+const ANIM = { working: 'typing', thinking: 'thinking', idle: 'idle' };
+
+function seatsFor(d) {
+  if (d.runState === 'OFFLINE') return [];
+  const subs = [...d.subagents].sort((a, b) => (b.runState === 'RUNNING') - (a.runState === 'RUNNING'));
+  const shown = subs.slice(0, MAX_SEATS - 1);
+  const seats = [{ lead: true, label: d.name, state: seatState(d.runState, d.updateTime) }]
+    .concat(shown.map((s) => ({ lead: false, label: s.label, id: s.shortId, state: seatState(s.runState, s.updateTime) })));
+  seats.forEach((s, i) => { s.char = CAST[i % CAST.length]; });
+  return seats;
+}
+
+// Seat slots on the 224x144 room (game-art-director manifest: seat_grid, 48x48 workstation canvases)
+const SG = LAYOUT.seat_grid;
+const SLOTS = Array.from({ length: MAX_SEATS }, (_, i) => [SG.col_x[i % 3], SG.first_row_y + Math.floor(i / 3) * SG.row_step_y]);
+const [CX, CY] = LAYOUT.cell_offset;
+
+function layer(src, z) { return `<img class="obj" alt="" src="${src}" style="left:0;top:0;width:224px;height:144px;z-index:${z}">`; }
+function at(src, x, y, w, h, z, extra = '') { return `<img class="obj" alt="" src="${src}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;z-index:${z};${extra}">`; }
+
+function stageHTML(d) {
+  const p = prefs(d.key); const t = p.theme; const A = ASSETS[t];
+  const seats = seatsFor(d);
+  const hidden = Math.max(0, d.totalSubagents - (seats.length ? seats.length - 1 : 0));
+  let h = `<div class="stage ${d.runState === 'OFFLINE' ? 'offline' : ''}">`;
+  h += layer(A.room_base, 1);
+  // back-to-front per manifest: bookshelves, neon, coffee_bar, plants (tall+small share one layer), SEATS, cat_tree
+  if (p.deco.bookshelves) h += layer(A.layers.bookshelves, 2);
+  if (p.deco.neon_sign) h += `<i class="sprite neon" style="--sheet:url(${A.neon});left:${LAYOUT.neon[0]}px;top:${LAYOUT.neon[1]}px;z-index:3"></i>`;
+  if (p.deco.coffee_bar) h += layer(A.layers.coffee_bar, 4);
+  if (p.deco.plants) h += layer(A.layers.plants, 5);
+  seats.forEach((s, i) => {
+    const [x, y] = SLOTS[i]; const z = 10 + i;   // row-major order == y-sorted
+    const on = s.state !== 'idle';
+    h += `<div class="seat" style="position:absolute;left:${x}px;top:${y}px;width:48px;height:48px;z-index:${z}">`;
+    h += at(A.chair, 0, 0, 48, 48, 1);
+    if (on) {   // screen backlight sits BEHIND the character, peeking around the monitor backs
+      h += `<i class="sprite vfx-glow ${t}" style="left:7px;top:20px;z-index:2;opacity:.85"></i>`;
+      h += `<i class="sprite vfx-glow ${t}" style="left:41px;top:20px;z-index:2;opacity:.85;animation-delay:-.5s"></i>`;
+    }
+    if (CHARS[s.char]) h += `<i class="sprite char" data-anim="${ANIM[s.state]}" style="--sheet:url(${CHARS[s.char]});left:${CX}px;top:${CY}px;z-index:3"></i>`;
+    h += at(A.desk, 0, 0, 48, 48, 4);
+    h += `<i class="sprite mon ${on ? 'on' : ''}" style="--sheet:url(${A.monitors});left:0;top:0;z-index:5"></i>`;
+    if (s.state === 'working') h += `<i class="sprite vfx-sparkles ${t}" style="left:24px;top:27px;z-index:6"></i>`;
+    if (s.lead) h += `<i class="nameplate" style="left:21px;top:34px;background:${d.accent};z-index:6"></i>`;
+    if (on || s.lead) h += `<i class="sprite vfx-bubble ${s.lead ? '' : 'icon'} ${s.state}" style="left:${s.lead ? 12 : 30}px;top:2px;z-index:40"></i>`;
+    h += `</div>`;
+  });
+  if (p.deco.cat_tree) h += layer(A.layers.cat_tree, 30);
+  h += `<i class="vfx-ambient ${t}" style="z-index:50"></i>`;
+  if (hidden > 0) h += `<span class="plaque" style="z-index:60">+${hidden}</span>`;
+  if (d.runState === 'OFFLINE') h += `<span class="offline-sign" style="z-index:70">OFFLINE</span>`;
+  return h + `</div>`;
+}
+
+function visible(d) {
+  if (filter === 'active') return d.runState === 'RUNNING' || d.runState === 'CANCELLING' || d.activeSubagents > 0;
+  if (filter === 'workspace') return !!d.conversationId;
+  return true;
+}
+
+function render() {
+  const S = SNAP; const deps = S.departments;
+  const counts = { workspace: deps.filter((d) => d.conversationId).length,
+    active: deps.filter((d) => d.runState === 'RUNNING' || d.runState === 'CANCELLING' || d.activeSubagents > 0).length, all: deps.length };
+  const app = document.getElementById('app');
+  app.style.setProperty('--brand-sprite', CHARS.gemini ? `url(${CHARS.gemini})` : 'none');
+  app.innerHTML = `
+  <header class="topbar px-box">
+    <div class="brand"><i class="brand-mark" aria-hidden="true"></i>
+      <div><div class="brand-title">CYBER PANTHEON OFFICE <span class="live">${S.connection.connected ? 'LIVE' : 'OFFLINE'}</span></div>
+      <div class="brand-sub">星界萬神殿虛擬辦公室・${esc(S.connection.source || '')}</div></div></div>
+    <div class="controls"><span>UPD ${new Date(NOW).toLocaleTimeString([], { hour12: false })}</span>
+      <button class="pbtn" type="button">OFF</button><button class="pbtn" type="button" style="background:#4a3660">5S</button><button class="pbtn" type="button">10S</button>
+      <button class="pbtn" type="button">REFRESH</button></div>
+  </header>
+  <div class="filterbar">
+    <div class="seg" role="group" aria-label="Room filter">
+      ${['workspace', 'active', 'all'].map((f) => `<button type="button" data-f="${f}" aria-pressed="${filter === f}">${f.toUpperCase()}<span class="n">${counts[f]}</span></button>`).join('')}
+    </div>
+    <div class="summary-line"><b>${S.kpis.runningDepartments}</b>/${S.kpis.totalDepartments} ROOMS RUNNING · <b>${S.kpis.activeSubagents}</b> ACTIVE / ${S.kpis.totalSubagents} SUBAGENTS · +${S.kpis.recent24hSubagents} 24H</div>
+  </div>
+  <section class="grid">
+    ${deps.filter(visible).map((d) => {
+      const p = prefs(d.key);
+      return `<article class="room px-box ${selected === d.key ? 'selected' : ''}" style="--accent:${d.accent}" data-key="${esc(d.key)}">
+        <span class="vfx-cursor" aria-hidden="true"><i class="sprite"></i><i class="sprite"></i><i class="sprite"></i><i class="sprite"></i></span>
+        <div class="room-head"><div><div class="room-name">${esc(d.name.toUpperCase())}</div><div class="room-zh">${esc(d.zhName)} · ${esc(d.zone)}</div></div>
+          <span class="state-tag ${esc(d.runState)}">${d.runState === 'RUNNING' ? 'WORKING' : esc(d.runState)}</span></div>
+        <button class="stage-btn" type="button" data-open="${esc(d.key)}" aria-label="Open ${esc(d.name)} details: ${esc(d.runState)}, ${d.activeSubagents} of ${d.totalSubagents} subagents active">
+          <div class="stage-wrap" style="--letterbox:${LAYOUT.letterbox[p.theme]}">${stageHTML(d)}</div></button>
+        <p class="room-desc">${esc(d.role)}</p>
+        <div class="room-ctrl">
+          <div class="swatches" role="radiogroup" aria-label="Room theme">${THEMES.map((t) => `<button type="button" role="radio" class="swatch ${t}" data-theme="${t}" data-key="${esc(d.key)}" aria-checked="${p.theme === t}" title="${t}"></button>`).join('')}</div>
+          <div class="decos">${DECOS.map((x) => `<button type="button" class="deco" data-deco="${x}" data-key="${esc(d.key)}" aria-pressed="${!!p.deco[x]}">${DECO_LABEL[x]}</button>`).join('')}</div>
+        </div>
+        <div class="room-foot"><span><b>${d.activeSubagents}</b> ACTIVE / <b>${d.totalSubagents}</b> TOTAL · +${d.recent24hSubagents} 24H</span><span>UPD ${rel(d.updateTime)}</span></div>
+      </article>`; }).join('')}
+  </section>`;
+  fitStages();
+}
+
+// Integer pixel scale per stage wrapper
+const ro = new ResizeObserver((ents) => ents.forEach((e) => {
+  const s = Math.max(1, Math.floor(e.contentRect.width / 224)); e.target.style.setProperty('--s', s);
+}));
+function fitStages() { document.querySelectorAll('.stage-wrap').forEach((w) => ro.observe(w)); }
+
+// ── Bottom sheet ──
+function openSheet(key) {
+  const d = SNAP.departments.find((x) => x.key === key); if (!d) return;
+  selected = key; render();
+  const seats = seatsFor(d);
+  const st = { RUNNING: 0, IDLE: 0, CANCELLING: 0 }; d.subagents.forEach((s) => { st[s.runState] = (st[s.runState] || 0) + 1; });
+  // 24h activity: 12 two-hour buckets from real updateTimes (subagents + dept + timeline)
+  const buckets = Array.from({ length: 12 }, () => ({ n: 0, run: 0 }));
+  const stamp = (iso, run) => { if (!iso) return; const age = (NOW - Date.parse(iso)) / 3600000; if (age < 0 || age >= 24) return;
+    const b = buckets[11 - Math.floor(age / 2)]; b.n++; if (run) b.run++; };
+  d.subagents.forEach((s) => stamp(s.updateTime, s.runState === 'RUNNING'));
+  stamp(d.updateTime, d.runState === 'RUNNING');
+  const maxB = Math.max(1, ...buckets.map((b) => b.n)); const unit = Math.max(1, Math.ceil(maxB / 8));
+  const dist = SNAP.subagentDistribution; const maxT = Math.sqrt(Math.max(1, ...dist.map((x) => x.total)));
+  const sq = (v) => (Math.sqrt(v) / maxT * 100).toFixed(1);
+  const share = SNAP.kpis.totalSubagents ? Math.round(d.totalSubagents / SNAP.kpis.totalSubagents * 100) : 0;
+  const conv = d.conversationId ? `conversation://${d.conversationId}` : null;
+  const panel = document.getElementById('sheet-panel');
+  panel.style.setProperty('--accent', d.accent);
+  panel.innerHTML = `
+    <div class="sheet-grabber" id="grab" aria-hidden="true"></div>
+    <div class="sh-head">
+      <div><div class="sh-title" id="sh-title">${esc(d.name.toUpperCase())}</div><div class="sh-sub">${esc(d.zhName)} · ${esc(d.zone)}</div></div>
+      <span class="state-tag ${esc(d.runState)}" style="margin-left:8px">${esc(d.runState)}</span>
+      <button class="pbtn sh-close" type="button" id="sh-close" aria-label="Close">CLOSE ✕</button></div>
+    <div class="stage-wrap sheet-stage" style="margin-top:12px;--letterbox:${LAYOUT.letterbox[prefs(d.key).theme]}">${stageHTML(d)}</div>
+    <div class="sheet-body">
+      <section class="sheet-section"><h3>DETAILS</h3><dl class="kv">
+        <dt>ROLE</dt><dd>${esc(d.role)}</dd>
+        <dt>SUMMARY</dt><dd>${esc(d.summary) || '—'}</dd>
+        <dt>CHAT</dt><dd>${conv ? `<span class="code">${esc(conv)}</span>` : '—'}</dd>
+        <dt>UPDATED</dt><dd>${d.updateTime ? esc(new Date(d.updateTime).toLocaleString()) + ' · ' + rel(d.updateTime) + ' ago' : '—'}</dd>
+        <dt>SOURCE</dt><dd><span class="code">${esc(SNAP.connection.source)}</span> <span class="code">${esc(SNAP.connection.lsAddress)}</span></dd></dl></section>
+      <section class="sheet-section"><h3>TELEMETRY</h3><div class="kpis">
+        <div class="kpi px-box"><div class="l">ACTIVE SUBAGENTS</div><div class="v" style="color:var(--po-working)">${d.activeSubagents}</div><div class="s">RUNNING + CANCELLING</div></div>
+        <div class="kpi px-box"><div class="l">TOTAL SUBAGENTS</div><div class="v">${d.totalSubagents}</div><div class="s">${share}% OF ORG</div></div>
+        <div class="kpi px-box"><div class="l">LAST 24H</div><div class="v">+${d.recent24hSubagents}</div><div class="s">UPDATED IN 24H</div></div>
+        <div class="kpi px-box na"><div class="l">TOKEN USAGE</div><div class="v">—</div><p>Not in snapshot v1. Needs <span class="code">usage</span> (spec §5.3).</p></div>
+      </div></section>
+      <section class="sheet-section"><h3>CHARTS</h3><div class="charts">
+        <div class="chart px-box"><h4>SEAT STATES <small>${d.subagents.length} LISTED</small></h4>
+          <div class="units">${d.subagents.map((s) => `<i class="unit ${esc(s.runState)}" title="${esc(s.label)} · ${esc(s.runState)}"></i>`).join('') || '<span class="legend">NO SUBAGENTS</span>'}</div>
+          <div class="legend"><span><i style="background:var(--po-working)"></i>RUN ${st.RUNNING}</span><span><i style="background:var(--po-idle)"></i>IDLE ${st.IDLE}</span><span><i style="background:var(--po-thinking)"></i>CANCEL ${st.CANCELLING || 0}</span></div></div>
+        <div class="chart px-box"><h4>ACTIVITY 24H <small>1 BLOCK = ${unit}</small></h4>
+          <div class="hist">${buckets.map((b) => `<div class="hcol">${Array.from({ length: Math.ceil(b.n / unit) }, (_, i) => `<i class="px-col-fill ${i < Math.ceil(b.run / unit) ? 'run' : ''}"></i>`).join('')}</div>`).join('')}</div>
+          <div class="haxis">${buckets.map((_, i) => `<span>${i % 3 === 0 ? `-${24 - i * 2}H` : ''}</span>`).join('')}</div></div>
+        <div class="chart px-box"><h4>ORG SUBAGENTS <small>√ SCALE · TOTAL / ACTIVE</small></h4><div class="bars">
+          ${dist.map((x) => `<div class="bar ${x.key === d.key ? 'me' : ''}"><span>${esc(x.name.toUpperCase().slice(0, 12))}</span>
+            <span class="track"><span class="fill px-bar-fill" style="--c:${x.key === d.key ? x.accent : 'var(--po-line-hi)'};width:${sq(x.total)}%"></span>
+            <span class="fill act" style="width:${sq(x.active)}%"></span></span><span class="num">${x.total}</span></div>`).join('')}</div></div>
+      </div></section>
+      <section class="sheet-section"><h3>SUBAGENTS <span style="color:var(--po-text-3)">(${d.subagents.length} OF ${d.totalSubagents})</span></h3><div class="subs">
+        ${d.subagents.map((s, i) => { const c = CAST[(i + 1) % 3]; const state = seatState(s.runState, s.updateTime);
+          return `<div class="sub"><i class="head" style="background-image:${CHARS[c] ? `url(${CHARS[c]})` : 'none'};background-position:${state === 'working' ? -96 : 0}px 0" aria-hidden="true"></i>
+            <span class="lbl" title="${esc(s.id)}">${esc(s.label)} <span class="id">${esc(s.shortId)}</span></span>
+            <span class="st"><i class="sprite vfx-bubble icon ${state}"></i></span><span class="t">${rel(s.updateTime)}</span></div>`; }).join('') || '<p class="legend">NO SUBAGENTS</p>'}
+      </div></section>
+    </div>`;
+  const dlg = document.getElementById('sheet');
+  dlg.classList.remove('closing'); dlg.showModal(); fitStages();
+  document.getElementById('sh-close').focus({ preventScroll: true });
+  document.getElementById('sh-close').onclick = closeSheet;
+  bindDrag(document.getElementById('grab'), panel);
+}
+function closeSheet() {
+  const dlg = document.getElementById('sheet');
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { dlg.close(); return; }
+  dlg.classList.add('closing');
+  dlg.querySelector('.sheet-panel').addEventListener('animationend', () => { dlg.close(); dlg.classList.remove('closing'); }, { once: true });
+}
+document.getElementById('sheet').addEventListener('cancel', (e) => { e.preventDefault(); closeSheet(); });
+document.getElementById('sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); });
+function bindDrag(handle, panel) {
+  let y0 = null;
+  handle.onpointerdown = (e) => { y0 = e.clientY; handle.setPointerCapture(e.pointerId); panel.style.transition = 'none'; };
+  handle.onpointermove = (e) => { if (y0 === null) return; panel.style.transform = `translateY(${Math.max(0, e.clientY - y0)}px)`; };
+  handle.onpointerup = (e) => { const dy = e.clientY - y0; y0 = null; panel.style.transition = 'transform 200ms cubic-bezier(.16,1,.3,1)';
+    if (dy > 90) { panel.style.transform = ''; closeSheet(); } else panel.style.transform = ''; };
+}
+
+document.addEventListener('click', (e) => {
+  const f = e.target.closest('[data-f]'); if (f) { filter = f.dataset.f; render(); return; }
+  const o = e.target.closest('[data-open]'); if (o) { openSheet(o.dataset.open); return; }
+  const th = e.target.closest('[data-theme]'); if (th) { const p = prefs(th.dataset.key); p.theme = th.dataset.theme; savePrefs(th.dataset.key); render(); return; }
+  const dc = e.target.closest('[data-deco]'); if (dc) { const p = prefs(dc.dataset.key); p.deco[dc.dataset.deco] = !p.deco[dc.dataset.deco]; savePrefs(dc.dataset.key); render(); }
+});
+
+render();
+const q = new URLSearchParams(location.search);
+if (q.get('filter')) { filter = q.get('filter'); render(); }
+if (q.get('open')) { openSheet(q.get('open')); if (q.get('scroll')) document.getElementById('sheet-panel').scrollTop = +q.get('scroll'); }
+</script>
+</body>
+</html>

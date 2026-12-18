@@ -1,0 +1,72 @@
+{
+  "cell": [
+    32,
+    32
+  ],
+  "frames": 10,
+  "desk_top_y": 26,
+  "anchor": "cell centre x=16; rows >= desk_top_y are hidden by desk front",
+  "layering": [
+    "chair",
+    "character",
+    "desk+monitor"
+  ],
+  "animations": {
+    "idle": {
+      "from": 0,
+      "to": 3,
+      "fps": 4,
+      "loop": true
+    },
+    "typing": {
+      "from": 4,
+      "to": 7,
+      "fps": 8,
+      "loop": true
+    },
+    "thinking": {
+      "from": 8,
+      "to": 9,
+      "fps": 2,
+      "loop": true
+    }
+  },
+  "sprites": {
+    "gemini": {
+      "file": "characters/gemini_strip.png",
+      "file_4x": "characters/gemini_strip@4x.png",
+      "colours": 32,
+      "role": "lead"
+    },
+    "chatgpt": {
+      "file": "characters/chatgpt_strip.png",
+      "file_4x": "characters/chatgpt_strip@4x.png",
+      "colours": 27,
+      "role": "lead"
+    },
+    "claude": {
+      "file": "characters/claude_strip.png",
+      "file_4x": "characters/claude_strip@4x.png",
+      "colours": 27,
+      "role": "lead"
+    },
+    "subagent": {
+      "file": "characters/subagent_strip.png",
+      "file_4x": "characters/subagent_strip@4x.png",
+      "colours": 23,
+      "role": "subagent"
+    },
+    "subagent_mint": {
+      "file": "characters/subagent_mint_strip.png",
+      "file_4x": "characters/subagent_mint_strip@4x.png",
+      "colours": 23,
+      "role": "subagent"
+    },
+    "subagent_coral": {
+      "file": "characters/subagent_coral_strip.png",
+      "file_4x": "characters/subagent_coral_strip@4x.png",
+      "colours": 23,
+      "role": "subagent"
+    }
+  }
+}

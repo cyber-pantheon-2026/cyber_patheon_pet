@@ -1,0 +1,132 @@
+/* ==========================================================================
+   Cyber Pantheon Office: pixel VFX + bottom-sheet motion (web-art-director)
+   Requires vfx.inline.css (auto-generated data-URI custom properties).
+   All sprite math is at 1x logical pixels; scale the whole .room-stage by an
+   INTEGER factor (see pixel_office_art_spec.md §4) so pixels stay crisp.
+   ========================================================================== */
+
+.px, .px * { image-rendering: pixelated; image-rendering: crisp-edges; }
+
+/* ── Generic sprite-strip player ────────────────────────────────────────────
+   <i class="sprite" style="--sheet:var(--vfx-typing-sparkles-cozy-wood);--fw:16;--fh:16;--n:6;--fps:10"></i>
+   Plays frames 0..n-1 of a horizontal strip with steps(). */
+.sprite {
+  --fw: 16; --fh: 16; --n: 4; --fps: 4; --f0: 0;
+  position: absolute; display: block;
+  width: calc(var(--fw) * 1px); height: calc(var(--fh) * 1px);
+  background: var(--sheet) no-repeat;
+  background-position: calc(var(--f0) * var(--fw) * -1px) 0;
+  animation: sprite-play calc(var(--n) / var(--fps) * 1s) steps(var(--n)) infinite;
+  pointer-events: none;
+}
+@keyframes sprite-play {
+  from { background-position-x: calc(var(--f0) * var(--fw) * -1px); }
+  to   { background-position-x: calc((var(--f0) + var(--n)) * var(--fw) * -1px); }
+}
+
+/* ── Character seat (strip contract from thumb-artist, #8) ──────────────────
+   320x32 strip: idle f0-3 @4fps, typing f4-7 @8fps, thinking f8-9 @2fps.  */
+.char { --fw: 32; --fh: 32; }
+.char[data-anim="idle"]     { --f0: 0; --n: 4; --fps: 4; }
+.char[data-anim="typing"]   { --f0: 4; --n: 4; --fps: 8; }
+.char[data-anim="thinking"] { --f0: 8; --n: 2; --fps: 2; }
+/* De-sync neighbours so a room never "breathes" in lockstep */
+.seat:nth-child(3n+1) .sprite { animation-delay: -0.13s; }
+.seat:nth-child(3n+2) .sprite { animation-delay: -0.41s; }
+
+/* ── Typing sparkles: anchored bottom-centre on the keyboard ────────────── */
+.vfx-sparkles { --fw: 16; --fh: 16; --n: 6; --fps: 10; margin-left: -8px; margin-top: -15px; }
+.vfx-sparkles.cozy_wood     { --sheet: var(--vfx-typing-sparkles-cozy-wood); }
+.vfx-sparkles.cyber_violet  { --sheet: var(--vfx-typing-sparkles-cyber-violet); }
+.vfx-sparkles.midnight_neon { --sheet: var(--vfx-typing-sparkles-midnight-neon); }
+
+/* ── Monitor glow halo: centre on the screen; additive look via screen blend */
+.vfx-glow { --fw: 32; --fh: 24; --n: 4; --fps: 4; margin-left: -16px; margin-top: -11px; mix-blend-mode: screen; }
+/* frames already encode the pulse (0.55 → 0.8 → 1.0 → 0.8), so loop forward only */
+.vfx-glow.cozy_wood     { --sheet: var(--vfx-monitor-glow-cozy-wood); }
+.vfx-glow.cyber_violet  { --sheet: var(--vfx-monitor-glow-cyber-violet); }
+.vfx-glow.midnight_neon { --sheet: var(--vfx-monitor-glow-midnight-neon); }
+
+/* ── Status speech bubbles: tail tip anchored at (5, h+2) ───────────────── */
+.vfx-bubble { --fh: 14; --n: 4; margin-left: -5px; margin-top: -13px; animation-name: sprite-play, bubble-bob;
+  animation-duration: calc(var(--n) / var(--fps) * 1s), 1.6s; animation-timing-function: steps(var(--n)), steps(2);
+  animation-iteration-count: infinite; }
+.vfx-bubble.working  { --sheet: var(--vfx-bubble-working);  --fw: 45; --fps: 4; }
+.vfx-bubble.idle     { --sheet: var(--vfx-bubble-idle);     --fw: 30; --fps: 4; }
+.vfx-bubble.thinking { --sheet: var(--vfx-bubble-thinking); --fw: 49; --fps: 3; }
+.vfx-bubble.icon { --fw: 14; }
+.vfx-bubble.icon.working  { --sheet: var(--vfx-bubble-icon-working); }
+.vfx-bubble.icon.idle     { --sheet: var(--vfx-bubble-icon-idle); }
+.vfx-bubble.icon.thinking { --sheet: var(--vfx-bubble-icon-thinking); }
+@keyframes bubble-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -1px; } }  /* 1 logical px = whole-pixel bob */
+
+/* ── Ambient dust / starlight: tileable 64px overlay over the whole stage ── */
+.vfx-ambient { position: absolute; inset: 0; pointer-events: none; mix-blend-mode: screen; opacity: .9;
+  background-repeat: repeat; background-size: 256px 64px; /* 4 frames side by side, tiled */
+  animation: ambient-twinkle 2s steps(4) infinite; }
+.vfx-ambient.cozy_wood     { background-image: var(--vfx-ambient-motes-cozy-wood); }
+.vfx-ambient.cyber_violet  { background-image: var(--vfx-ambient-motes-cyber-violet); }
+.vfx-ambient.midnight_neon { background-image: var(--vfx-ambient-motes-midnight-neon); }
+/* A 256x64 strip tiled at its natural size shows all 4 frames as 4 adjacent tiles, so the
+   twinkle comes from shifting the whole tiling by 64px per step (each tile shows the next frame). */
+@keyframes ambient-twinkle { from { background-position-x: 0; } to { background-position-x: -256px; } }
+
+/* ── Selection cursor (4 corners from one 8x8 sprite) ───────────────────── */
+.vfx-cursor { position: absolute; inset: -3px; pointer-events: none; }
+.vfx-cursor i { --sheet: var(--vfx-select-cursor); --fw: 8; --fh: 8; --n: 2; --fps: 3; }
+.vfx-cursor i:nth-child(1) { left: 0; top: 0; }
+.vfx-cursor i:nth-child(2) { right: 0; top: 0; rotate: 90deg; }
+.vfx-cursor i:nth-child(3) { right: 0; bottom: 0; rotate: 180deg; }
+.vfx-cursor i:nth-child(4) { left: 0; bottom: 0; rotate: 270deg; }
+
+/* ==========================================================================
+   Bottom sheet modal (smooth, not pixel-stepped: UI chrome, not world art)
+   <dialog class="sheet"> + .sheet-panel ; open with dialog.showModal()
+   ========================================================================== */
+.sheet { position: fixed; inset: 0; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0;
+  padding: 0; border: 0; background: transparent; overflow: hidden; }
+.sheet::backdrop { background: rgb(12 8 20 / .62); animation: sheet-fade-in 260ms ease-out both; }
+.sheet[open] .sheet-panel { animation: sheet-up 380ms cubic-bezier(.16, 1, .3, 1) both; }
+.sheet.closing::backdrop { animation: sheet-fade-out 220ms ease-in both; }
+.sheet.closing .sheet-panel { animation: sheet-down 240ms cubic-bezier(.4, 0, 1, 1) both; }
+
+.sheet-panel { position: absolute; left: 50%; bottom: 0; translate: -50% 0;
+  width: min(880px, 100%); max-height: min(86vh, 900px); overflow: auto; overscroll-behavior: contain;
+  border-radius: 14px 14px 0 0; padding: 0 16px 24px; }
+.sheet-grabber { position: sticky; top: 0; display: grid; place-items: center; height: 22px; cursor: grab; touch-action: none; }
+.sheet-grabber::before { content: ''; width: 40px; height: 4px; border-radius: 2px; background: currentColor; opacity: .35; }
+
+@keyframes sheet-up       { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes sheet-down     { from { transform: translateY(0); }    to { transform: translateY(100%); } }
+@keyframes sheet-fade-in  { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sheet-fade-out { from { opacity: 1; } to { opacity: 0; } }
+
+/* Section stagger inside the sheet (max 5 steps, 40ms apart) */
+.sheet[open] .sheet-section { animation: sheet-rise 320ms cubic-bezier(.16, 1, .3, 1) both; }
+.sheet[open] .sheet-section:nth-child(2) { animation-delay: 40ms; }
+.sheet[open] .sheet-section:nth-child(3) { animation-delay: 80ms; }
+.sheet[open] .sheet-section:nth-child(4) { animation-delay: 120ms; }
+.sheet[open] .sheet-section:nth-child(n+5) { animation-delay: 160ms; }
+@keyframes sheet-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* Pixel bar growth for charts (stepped = pixel feel) */
+.px-bar-fill { transform-origin: left; animation: px-grow 480ms steps(8) both; }
+.px-col-fill { transform-origin: bottom; animation: px-grow-y 480ms steps(8) both; }
+@keyframes px-grow   { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes px-grow-y { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+
+/* ==========================================================================
+   Reduced motion: freeze the world on a meaningful frame, keep state legible
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  .sprite, .vfx-ambient, .vfx-bubble { animation: none !important; }
+  .char[data-anim="typing"]   { background-position-x: -128px; }  /* frame 4: hands on keys */
+  .char[data-anim="thinking"] { background-position-x: -256px; }  /* frame 8 */
+  .vfx-sparkles { background-position-x: -32px; }                 /* frame 2: biggest burst */
+  .vfx-glow { background-position-x: -64px; }                     /* frame 2: brightest */
+  .vfx-bubble.thinking, .vfx-bubble.icon.thinking { background-position-x: calc(var(--fw) * -3px); } /* "..." full */
+  .vfx-cursor i { animation: none !important; }
+  .sheet[open] .sheet-panel, .sheet.closing .sheet-panel,
+  .sheet[open] .sheet-section, .px-bar-fill, .px-col-fill { animation: none !important; }
+  .sheet::backdrop, .sheet.closing::backdrop { animation-duration: 1ms !important; }
+}

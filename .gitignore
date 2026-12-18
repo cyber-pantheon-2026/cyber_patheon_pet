@@ -1,3 +1,9 @@
+# Dependencies & virtualenvs
+node_modules/
+.venv/
 __pycache__/
+.pytest_cache/
 *.pyc
-.DS_Store
+
+# Auto-generated build artifacts
+cyber_pantheon_office/ui/src/generated_assets.ts

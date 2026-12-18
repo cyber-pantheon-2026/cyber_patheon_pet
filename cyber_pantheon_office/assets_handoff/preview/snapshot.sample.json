@@ -1,0 +1,544 @@
+{
+ "generatedAt": "2026-12-18T11:56:52.108298+00:00",
+ "projectId": "28b946e3-0e54-430a-870d-d0ced3b6240c",
+ "connection": {
+  "connected": true,
+  "source": "local_sqlite",
+  "lsAddress": "local:conversation_summaries.db",
+  "error": null
+ },
+ "kpis": {
+  "totalDepartments": 7,
+  "runningDepartments": 0,
+  "idleDepartments": 7,
+  "offlineDepartments": 0,
+  "onlineDepartments": 7,
+  "activeSubagents": 4,
+  "totalSubagents": 165,
+  "recent24hSubagents": 12
+ },
+ "statusBreakdown": {
+  "RUNNING": 0,
+  "IDLE": 7,
+  "CANCELLING": 0,
+  "OFFLINE": 0
+ },
+ "departments": [
+  {
+   "key": "orchestrator",
+   "name": "Orchestrator",
+   "zhName": "總控中樞",
+   "zone": "Command Bridge",
+   "icon": "crown",
+   "accent": "#fbbf24",
+   "role": "Cross-department strategy, /swarm coordination & task routing",
+   "conversationId": "d010fc9c-0877-4abf-844e-a8e535736fd2",
+   "runState": "IDLE",
+   "rawRunState": "CASCADE_RUN_STATUS_IDLE",
+   "updateTime": "2026-12-18T11:51:08.323103+00:00",
+   "summary": "Orchestrator",
+   "activeSubagents": 1,
+   "totalSubagents": 3,
+   "recent24hSubagents": 3,
+   "subagents": [
+    {
+     "id": "58eccfea-a6f8-4ac9-b81b-5abef30571a9",
+     "shortId": "58eccfea",
+     "label": "chat-ops",
+     "runState": "RUNNING",
+     "updateTime": "2026-12-18T11:56:48.089675+00:00"
+    },
+    {
+     "id": "777fd7c4-8821-4dbe-bc8f-39edc47357e1",
+     "shortId": "777fd7c4",
+     "label": "monitor",
+     "runState": "IDLE",
+     "updateTime": "2026-12-18T11:56:27.467379+00:00"
+    },
+    {
+     "id": "2eecd3c9-39a7-4776-9171-3773b15b3ed8",
+     "shortId": "2eecd3c9",
+     "label": "verifier",
+     "runState": "IDLE",
+     "updateTime": "2026-12-18T11:51:00.174829+00:00"
+    }
+   ]
+  },
+  {
+   "key": "video-dev",
+   "name": "Video Dev",
+   "zhName": "影音製作部",
+   "zone": "Studio Wing",
+   "icon": "film",
+   "accent": "#fb7299",
+   "role": "MV storyboards, Google Flow video, Flow Music & EffectCraft",
+   "conversationId": "cc9bf3ef-6f41-4e70-8bb0-b06719220cf7",
+   "runState": "IDLE",
+   "rawRunState": "CASCADE_RUN_STATUS_IDLE",
+   "updateTime": "2026-12-17T15:50:58.546524+00:00",
+   "summary": "Video Dev",
+   "activeSubagents": 0,
+   "totalSubagents": 154,
+   "recent24hSubagents": 1,
+   "subagents": [
+    {
+     "id": "2bdecd9f-6bef-44b3-86b6-574e6ceb3d84",
+     "shortId": "2bdecd9f",
+     "label": "browser",
+     "runState": "IDLE",
+     "updateTime": "2026-12-17T13:57:06.687717+00:00"
+    },
+    {
+     "id": "862f46b1-7bab-46e7-9437-c80bbca09eb8",
+     "shortId": "862f46b1",
+     "label": "image-generator",
+     "runState": "IDLE",
+     "updateTime": "2026-12-13T18:00:20.839017+00:00"
+    },
+    {
+     "id": "5c99e997-f23b-46d0-a301-5029d9bed7c0",
+     "shortId": "5c99e997",
+     "label": "image-generator",
+     "runState": "IDLE",
+     "updateTime": "2026-12-13T18:00:17.413217+00:00"
+    },
+    {
+     "id": "826affdc-bc2b-4e42-a3dc-e807eb77be6c",
+     "shortId": "826affdc",
+     "label": "image-generator",
+     "runState": "IDLE",
+     "updateTime": "2026-12-13T18:00:10.637522+00:00"
+    },
+    {
+     "id": "4f0b7a3b-4f40-4285-8988-1baa9331e31e",
+     "shortId": "4f0b7a3b",
+     "label": "image-generator",
+     "runState": "IDLE",
+     "updateTime": "2026-12-13T17:59:22.215874+00:00"
+    },
+    {
+     "id": "df584763-4602-4f26-a33e-a193d6d074a6",
+     "shortId": "df584763",
+     "label": "image-generator",
+     "runState": "IDLE",
+     "updateTime": "2026-12-13T17:59:20.802231+00:00"
+    },
+    {
+     "id": "cba44e9e-ff6d-4acf-99cb-f9aaefe3d48a",
+     "shortId": "cba44e9e",
+     "label": "image-generator",
+     "runState": "IDLE",
+     "updateTime": "2026-12-13T17:59:20.558287+00:00"
+    },
+    {
+     "id": "b60d5967-e01d-4631-afff-b9ad146c0cfc",
+     "shortId": "b60d5967",
+     "label": "image-generator",
+     "runState": "IDLE",
+     "updateTime": "2026-12-13T17:58:21.646509+00:00"
+    },
+    {
+     "id": "fac700d6-cd12-48f6-97a3-2e319e249c08",
+     "shortId": "fac700d6",
+     "label": "image-generator",
+     "runState": "IDLE",
+     "updateTime": "2026-12-13T17:58:08.865846+00:00"
+    },
+    {
+     "id": "4223985a-def4-4c50-b5e7-2443579ac5e3",
+     "shortId": "4223985a",
+     "label": "image-generator",
+     "runState": "IDLE",
+     "updateTime": "2026-12-13T17:58:08.649433+00:00"
+    },
+    {
+     "id": "49cff823-8c69-4393-8347-75d0d7ce578e",
+     "shortId": "49cff823",
+     "label": "image-generator",
+     "runState": "IDLE",
+     "updateTime": "2026-12-13T17:57:18.477324+00:00"
+    },
+    {
+     "id": "6522733f-c641-42b6-995a-5317f38857e6",
+     "shortId": "6522733f",
+     "label": "image-generator",
+     "runState": "IDLE",
+     "updateTime": "2026-12-13T17:57:16.633866+00:00"
+    }
+   ]
+  },
+  {
+   "key": "web-dev",
+   "name": "Web Dev",
+   "zhName": "網站開發部",
+   "zone": "Frontend Lab",
+   "icon": "globe",
+   "accent": "#38bdf8",
+   "role": "Official homepage, games.json catalog & GitHub Pages deployment",
+   "conversationId": "37f48c82-b58a-447c-81d6-d94e431af0bb",
+   "runState": "IDLE",
+   "rawRunState": "CASCADE_RUN_STATUS_IDLE",
+   "updateTime": "2026-12-17T16:16:53.721488+00:00",
+   "summary": "Web Dev",
+   "activeSubagents": 0,
+   "totalSubagents": 3,
+   "recent24hSubagents": 3,
+   "subagents": [
+    {
+     "id": "b3296935-c167-4c99-8b08-1bfe7c38a799",
+     "shortId": "b3296935",
+     "label": "browser",
+     "runState": "IDLE",
+     "updateTime": "2026-12-17T16:16:26.118010+00:00"
+    },
+    {
+     "id": "bd46d501-cb06-46cd-b9ff-17e6693633b4",
+     "shortId": "bd46d501",
+     "label": "browser",
+     "runState": "IDLE",
+     "updateTime": "2026-12-17T14:47:19.749920+00:00"
+    },
+    {
+     "id": "3178e3b4-fa68-450e-809f-a2ec4874280c",
+     "shortId": "3178e3b4",
+     "label": "browser",
+     "runState": "IDLE",
+     "updateTime": "2026-12-17T12:42:02.397727+00:00"
+    }
+   ]
+  },
+  {
+   "key": "game-dev",
+   "name": "Game Dev",
+   "zhName": "遊戲研發部",
+   "zone": "Arcade Forge",
+   "icon": "gamepad",
+   "accent": "#a78bfa",
+   "role": "Interactive web mini-games & Cyber Pantheon playable experiences",
+   "conversationId": "cce7152e-a5df-4f54-8fb6-d3d2368844ac",
+   "runState": "IDLE",
+   "rawRunState": "CASCADE_RUN_STATUS_IDLE",
+   "updateTime": "2026-12-17T16:25:17.342305+00:00",
+   "summary": "Game Dev",
+   "activeSubagents": 0,
+   "totalSubagents": 2,
+   "recent24hSubagents": 2,
+   "subagents": [
+    {
+     "id": "dcf7e8f6-362d-42e2-b055-daa8089a0e67",
+     "shortId": "dcf7e8f6",
+     "label": "palette-ui-polish",
+     "runState": "IDLE",
+     "updateTime": "2026-12-17T16:21:16.839970+00:00"
+    },
+    {
+     "id": "1b39d235-f3b1-41ef-86a3-b07cc1f02f26",
+     "shortId": "1b39d235",
+     "label": "browser",
+     "runState": "IDLE",
+     "updateTime": "2026-12-17T14:55:02.734977+00:00"
+    }
+   ]
+  },
+  {
+   "key": "game-artist",
+   "name": "Game Artist",
+   "zhName": "遊戲美術部",
+   "zone": "Art Atelier",
+   "icon": "palette",
+   "accent": "#f472b6",
+   "role": "Game character sprites, tilesets, UI art, animation sheets & visual direction",
+   "conversationId": "b70398a6-265d-4a19-9746-384722bf4441",
+   "runState": "IDLE",
+   "rawRunState": "CASCADE_RUN_STATUS_IDLE",
+   "updateTime": "2026-12-18T11:51:57.810616+00:00",
+   "summary": "Game Artist",
+   "activeSubagents": 3,
+   "totalSubagents": 3,
+   "recent24hSubagents": 3,
+   "subagents": [
+    {
+     "id": "e370028c-21be-4413-ba51-287738b1a13c",
+     "shortId": "e370028c",
+     "label": "web-art-director",
+     "runState": "RUNNING",
+     "updateTime": "2026-12-18T11:56:33.540467+00:00"
+    },
+    {
+     "id": "2ea9f717-1678-4f7b-a6cc-0b4b7729a3ff",
+     "shortId": "2ea9f717",
+     "label": "thumb-artist",
+     "runState": "RUNNING",
+     "updateTime": "2026-12-18T11:54:59.904998+00:00"
+    },
+    {
+     "id": "864ee9f6-bbb9-4705-9c7c-666b4a4a8ae8",
+     "shortId": "864ee9f6",
+     "label": "game-art-director",
+     "runState": "RUNNING",
+     "updateTime": "2026-12-18T11:51:55.255693+00:00"
+    }
+   ]
+  },
+  {
+   "key": "tech-support",
+   "name": "Tech Support",
+   "zhName": "技術基建部",
+   "zone": "Ops & Infra",
+   "icon": "wrench",
+   "accent": "#34d399",
+   "role": "Manager repo, Drive sync, Linux/EffectCraft ops & Antigravity plugins",
+   "conversationId": "532215b2-02b3-4a80-888f-5ba0889689b1",
+   "runState": "IDLE",
+   "rawRunState": "CASCADE_RUN_STATUS_IDLE",
+   "updateTime": "2026-12-18T11:52:14.427810+00:00",
+   "summary": "Tech Support",
+   "activeSubagents": 0,
+   "totalSubagents": 0,
+   "recent24hSubagents": 0,
+   "subagents": []
+  },
+  {
+   "key": "chat-handler",
+   "name": "Chat Handler",
+   "zhName": "社群通訊部",
+   "zone": "Comms Desk",
+   "icon": "message",
+   "accent": "#fb923c",
+   "role": "Multi-platform PR, community dispatch & email/chat triage",
+   "conversationId": "e928304a-a805-4b7a-b7d6-36ac3cf3d3f5",
+   "runState": "IDLE",
+   "rawRunState": "CASCADE_RUN_STATUS_IDLE",
+   "updateTime": "2026-12-18T11:54:05.326337+00:00",
+   "summary": "Chat Handler",
+   "activeSubagents": 0,
+   "totalSubagents": 0,
+   "recent24hSubagents": 0,
+   "subagents": []
+  }
+ ],
+ "subagentDistribution": [
+  {
+   "key": "orchestrator",
+   "name": "Orchestrator",
+   "zhName": "總控中樞",
+   "accent": "#fbbf24",
+   "active": 1,
+   "total": 3,
+   "recent24h": 3,
+   "runState": "IDLE"
+  },
+  {
+   "key": "video-dev",
+   "name": "Video Dev",
+   "zhName": "影音製作部",
+   "accent": "#fb7299",
+   "active": 0,
+   "total": 154,
+   "recent24h": 1,
+   "runState": "IDLE"
+  },
+  {
+   "key": "web-dev",
+   "name": "Web Dev",
+   "zhName": "網站開發部",
+   "accent": "#38bdf8",
+   "active": 0,
+   "total": 3,
+   "recent24h": 3,
+   "runState": "IDLE"
+  },
+  {
+   "key": "game-dev",
+   "name": "Game Dev",
+   "zhName": "遊戲研發部",
+   "accent": "#a78bfa",
+   "active": 0,
+   "total": 2,
+   "recent24h": 2,
+   "runState": "IDLE"
+  },
+  {
+   "key": "game-artist",
+   "name": "Game Artist",
+   "zhName": "遊戲美術部",
+   "accent": "#f472b6",
+   "active": 3,
+   "total": 3,
+   "recent24h": 3,
+   "runState": "IDLE"
+  },
+  {
+   "key": "tech-support",
+   "name": "Tech Support",
+   "zhName": "技術基建部",
+   "accent": "#34d399",
+   "active": 0,
+   "total": 0,
+   "recent24h": 0,
+   "runState": "IDLE"
+  },
+  {
+   "key": "chat-handler",
+   "name": "Chat Handler",
+   "zhName": "社群通訊部",
+   "accent": "#fb923c",
+   "active": 0,
+   "total": 0,
+   "recent24h": 0,
+   "runState": "IDLE"
+  }
+ ],
+ "activityTimeline": [
+  {
+   "id": "58eccfea-a6f8-4ac9-b81b-5abef30571a9",
+   "kind": "subagent",
+   "departmentKey": "orchestrator",
+   "departmentName": "Orchestrator",
+   "accent": "#fbbf24",
+   "label": "Orchestrator · chat-ops",
+   "runState": "RUNNING",
+   "updateTime": "2026-12-18T11:56:48.089675+00:00"
+  },
+  {
+   "id": "e370028c-21be-4413-ba51-287738b1a13c",
+   "kind": "subagent",
+   "departmentKey": "game-artist",
+   "departmentName": "Game Artist",
+   "accent": "#f472b6",
+   "label": "Game Artist · web-art-director",
+   "runState": "RUNNING",
+   "updateTime": "2026-12-18T11:56:33.540467+00:00"
+  },
+  {
+   "id": "777fd7c4-8821-4dbe-bc8f-39edc47357e1",
+   "kind": "subagent",
+   "departmentKey": "orchestrator",
+   "departmentName": "Orchestrator",
+   "accent": "#fbbf24",
+   "label": "Orchestrator · monitor",
+   "runState": "IDLE",
+   "updateTime": "2026-12-18T11:56:27.467379+00:00"
+  },
+  {
+   "id": "2ea9f717-1678-4f7b-a6cc-0b4b7729a3ff",
+   "kind": "subagent",
+   "departmentKey": "game-artist",
+   "departmentName": "Game Artist",
+   "accent": "#f472b6",
+   "label": "Game Artist · thumb-artist",
+   "runState": "RUNNING",
+   "updateTime": "2026-12-18T11:54:59.904998+00:00"
+  },
+  {
+   "id": "e928304a-a805-4b7a-b7d6-36ac3cf3d3f5",
+   "kind": "department",
+   "departmentKey": "chat-handler",
+   "departmentName": "Chat Handler",
+   "accent": "#fb923c",
+   "label": "Chat Handler (社群通訊部)",
+   "runState": "IDLE",
+   "updateTime": "2026-12-18T11:54:05.326337+00:00"
+  },
+  {
+   "id": "532215b2-02b3-4a80-888f-5ba0889689b1",
+   "kind": "department",
+   "departmentKey": "tech-support",
+   "departmentName": "Tech Support",
+   "accent": "#34d399",
+   "label": "Tech Support (技術基建部)",
+   "runState": "IDLE",
+   "updateTime": "2026-12-18T11:52:14.427810+00:00"
+  },
+  {
+   "id": "b70398a6-265d-4a19-9746-384722bf4441",
+   "kind": "department",
+   "departmentKey": "game-artist",
+   "departmentName": "Game Artist",
+   "accent": "#f472b6",
+   "label": "Game Artist (遊戲美術部)",
+   "runState": "IDLE",
+   "updateTime": "2026-12-18T11:51:57.810616+00:00"
+  },
+  {
+   "id": "864ee9f6-bbb9-4705-9c7c-666b4a4a8ae8",
+   "kind": "subagent",
+   "departmentKey": "game-artist",
+   "departmentName": "Game Artist",
+   "accent": "#f472b6",
+   "label": "Game Artist · game-art-director",
+   "runState": "RUNNING",
+   "updateTime": "2026-12-18T11:51:55.255693+00:00"
+  },
+  {
+   "id": "d010fc9c-0877-4abf-844e-a8e535736fd2",
+   "kind": "department",
+   "departmentKey": "orchestrator",
+   "departmentName": "Orchestrator",
+   "accent": "#fbbf24",
+   "label": "Orchestrator (總控中樞)",
+   "runState": "IDLE",
+   "updateTime": "2026-12-18T11:51:08.323103+00:00"
+  },
+  {
+   "id": "2eecd3c9-39a7-4776-9171-3773b15b3ed8",
+   "kind": "subagent",
+   "departmentKey": "orchestrator",
+   "departmentName": "Orchestrator",
+   "accent": "#fbbf24",
+   "label": "Orchestrator · verifier",
+   "runState": "IDLE",
+   "updateTime": "2026-12-18T11:51:00.174829+00:00"
+  },
+  {
+   "id": "cce7152e-a5df-4f54-8fb6-d3d2368844ac",
+   "kind": "department",
+   "departmentKey": "game-dev",
+   "departmentName": "Game Dev",
+   "accent": "#a78bfa",
+   "label": "Game Dev (遊戲研發部)",
+   "runState": "IDLE",
+   "updateTime": "2026-12-17T16:25:17.342305+00:00"
+  },
+  {
+   "id": "dcf7e8f6-362d-42e2-b055-daa8089a0e67",
+   "kind": "subagent",
+   "departmentKey": "game-dev",
+   "departmentName": "Game Dev",
+   "accent": "#a78bfa",
+   "label": "Game Dev · palette-ui-polish",
+   "runState": "IDLE",
+   "updateTime": "2026-12-17T16:21:16.839970+00:00"
+  },
+  {
+   "id": "37f48c82-b58a-447c-81d6-d94e431af0bb",
+   "kind": "department",
+   "departmentKey": "web-dev",
+   "departmentName": "Web Dev",
+   "accent": "#38bdf8",
+   "label": "Web Dev (網站開發部)",
+   "runState": "IDLE",
+   "updateTime": "2026-12-17T16:16:53.721488+00:00"
+  },
+  {
+   "id": "b3296935-c167-4c99-8b08-1bfe7c38a799",
+   "kind": "subagent",
+   "departmentKey": "web-dev",
+   "departmentName": "Web Dev",
+   "accent": "#38bdf8",
+   "label": "Web Dev · browser",
+   "runState": "IDLE",
+   "updateTime": "2026-12-17T16:16:26.118010+00:00"
+  },
+  {
+   "id": "cc9bf3ef-6f41-4e70-8bb0-b06719220cf7",
+   "kind": "department",
+   "departmentKey": "video-dev",
+   "departmentName": "Video Dev",
+   "accent": "#fb7299",
+   "label": "Video Dev (影音製作部)",
+   "runState": "IDLE",
+   "updateTime": "2026-12-17T15:50:58.546524+00:00"
+  }
+ ]
+}

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "cyber_pantheon_office": {
+      "command": "bash",
+      "args": ["${PLUGIN_ROOT}/bin/office-server"]
+    }
+  }
+}

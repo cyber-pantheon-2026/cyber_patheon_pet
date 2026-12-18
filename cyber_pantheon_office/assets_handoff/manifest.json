@@ -1,0 +1,664 @@
+{
+ "tiles_furniture": {
+  "owner": "game-art-director",
+  "unit_px": 16,
+  "scale_authored": 1,
+  "preview_scale": 4,
+  "themes": [
+   "cozy_wood",
+   "cyber_violet",
+   "midnight_neon"
+  ],
+  "palettes": {
+   "cozy_wood": {
+    "outline": "#2b1b17",
+    "wall_d": "#b89a7a",
+    "wall": "#d9c3a0",
+    "wall_l": "#efe0c2",
+    "floor_d": "#6b4528",
+    "floor": "#8a5a34",
+    "floor_l": "#a8733f",
+    "wood_d": "#4a2e1e",
+    "wood": "#6e4529",
+    "wood_l": "#93603a",
+    "metal_d": "#3a3436",
+    "metal": "#5c5458",
+    "metal_l": "#8a8286",
+    "glow_d": "#c9862e",
+    "glow": "#f0b44c",
+    "glow_l": "#ffe39a",
+    "leaf_d": "#2f5a33",
+    "leaf": "#4c8a43",
+    "leaf_l": "#7dbb5a",
+    "pot": "#b5603c",
+    "pot_l": "#d98a5a",
+    "fab_d": "#6b2f2a",
+    "fab": "#9c463a",
+    "fab_l": "#c46a50",
+    "accA_d": "#2f4f6e",
+    "accA": "#44739a",
+    "accA_l": "#8cc4e8",
+    "accB": "#d8a23a",
+    "accC": "#7a4a8a",
+    "sky": "#a9d6f0",
+    "cream": "#f7efdc",
+    "cat": "#e08a3c"
+   },
+   "cyber_violet": {
+    "outline": "#1a0f24",
+    "wall_d": "#2e1f4a",
+    "wall": "#3f2c66",
+    "wall_l": "#5a428a",
+    "floor_d": "#1f1636",
+    "floor": "#2b1f4a",
+    "floor_l": "#3b2c63",
+    "wood_d": "#3a2a5c",
+    "wood": "#54407e",
+    "wood_l": "#7a62a8",
+    "metal_d": "#18141f",
+    "metal": "#2a2433",
+    "metal_l": "#4a4157",
+    "glow_d": "#1f8aa8",
+    "glow": "#38d0e8",
+    "glow_l": "#a8f6ff",
+    "leaf_d": "#1f5a52",
+    "leaf": "#2f8a72",
+    "leaf_l": "#5fc49a",
+    "pot": "#c8c0e0",
+    "pot_l": "#f0ecff",
+    "fab_d": "#5a1f5a",
+    "fab": "#8a2f80",
+    "fab_l": "#c050b0",
+    "accA_d": "#a0306a",
+    "accA": "#e0509a",
+    "accA_l": "#ff9ad0",
+    "accB": "#f0c060",
+    "accC": "#6a80ff",
+    "sky": "#120c2a",
+    "cream": "#e8e4ff",
+    "cat": "#b0a8c8"
+   },
+   "midnight_neon": {
+    "outline": "#0e0a1a",
+    "wall_d": "#1e1a2e",
+    "wall": "#2c2640",
+    "wall_l": "#3e3656",
+    "floor_d": "#15182a",
+    "floor": "#1f2338",
+    "floor_l": "#2c3250",
+    "wood_d": "#24202e",
+    "wood": "#36303f",
+    "wood_l": "#4c4458",
+    "metal_d": "#2a3040",
+    "metal": "#46506a",
+    "metal_l": "#7c88a4",
+    "glow_d": "#0f7a8a",
+    "glow": "#22d6e0",
+    "glow_l": "#b0fff8",
+    "leaf_d": "#1c4a3a",
+    "leaf": "#2c7a54",
+    "leaf_l": "#58b070",
+    "pot": "#3a3a48",
+    "pot_l": "#5a5a6c",
+    "fab_d": "#3a1838",
+    "fab": "#5c2450",
+    "fab_l": "#8a3a70",
+    "accA_d": "#b0205a",
+    "accA": "#ff3d8a",
+    "accA_l": "#ffb0d0",
+    "accB": "#ffb347",
+    "accC": "#7b5cff",
+    "sky": "#0a0d22",
+    "cream": "#d8e0f0",
+    "cat": "#2a2a34"
+   }
+  },
+  "palette_colours_used": {
+   "cozy_wood": 32,
+   "cyber_violet": 32,
+   "midnight_neon": 32
+  },
+  "room": {
+   "size_px": [
+    224,
+    144
+   ],
+   "wall_height_px": 48,
+   "files": "furniture/<theme>/room/room_base.png + layer_<decor>.png (same size, stack in order)",
+   "stack_order_back_to_front": [
+    "room_base",
+    "layer_bookshelves",
+    "layer_neon_sign",
+    "layer_coffee_bar",
+    "layer_plants (plant_tall)",
+    "SEATS (y-sorted)",
+    "layer_plants (plant_small)",
+    "layer_cat_tree"
+   ],
+   "decoration_layers": [
+    "plants",
+    "coffee_bar",
+    "cat_tree",
+    "neon_sign",
+    "bookshelves"
+   ],
+   "layout_px": {
+    "window": [
+     52,
+     6
+    ],
+    "window_light": [
+     56,
+     48
+    ],
+    "clock": [
+     150,
+     14
+    ],
+    "neon_sign": [
+     98,
+     12
+    ],
+    "coffee_bar": [
+     4,
+     28
+    ],
+    "bookshelves": [
+     188,
+     18
+    ],
+    "plant_tall": [
+     168,
+     36
+    ],
+    "plant_small": [
+     6,
+     112
+    ],
+    "cat_tree": [
+     196,
+     90
+    ],
+    "rug": [
+     40,
+     92,
+     152,
+     48
+    ],
+    "seats": [
+     [
+      44,
+      60
+     ],
+     [
+      92,
+      60
+     ],
+     [
+      140,
+      60
+     ]
+    ]
+   },
+   "seat_grid": {
+    "first_row_y": 60,
+    "row_step_y": 36,
+    "col_x": [
+     44,
+     92,
+     140
+    ],
+    "note": "seats beyond 3 continue at y+36; y-sort rows back-to-front"
+   }
+  },
+  "tiles": {
+   "floor_strip.png": {
+    "frame": [
+     16,
+     16
+    ],
+    "frames": 4,
+    "note": "variants; weight ~[.55,.2,.15,.1]"
+   },
+   "wall_strip.png": {
+    "frame": [
+     16,
+     48
+    ],
+    "frames": 2,
+    "note": "wall column incl. baseboard rows 44-47"
+   },
+   "window.png": {
+    "size": [
+     32,
+     32
+    ]
+   },
+   "window_light.png": {
+    "size": [
+     64,
+     48
+    ],
+    "alpha_overlay": true,
+    "anchor": "window.x+4, y=48 (floor line)"
+   }
+  },
+  "workstation": {
+   "canvas": [
+    48,
+    48
+   ],
+   "layers_back_to_front": [
+    "chair_back.png",
+    "character cell 32x32 @ (8,0)",
+    "desk.png",
+    "monitors_strip.png[frame]"
+   ],
+   "desk_top_rows": [
+    26,
+    30
+   ],
+   "character_cell_offset": [
+    8,
+    0
+   ],
+   "monitors_strip.png": {
+    "frame": [
+     48,
+     48
+    ],
+    "frames": {
+     "idle": [
+      0
+     ],
+     "active": [
+      1,
+      2,
+      3
+     ]
+    },
+    "fps_active": 6,
+    "note": "monitor backs face viewer; active frames carry alpha light-spill onto the character/desk"
+   }
+  },
+  "sprites": {
+   "bookshelf.png": [
+    32,
+    48
+   ],
+   "plant_tall.png": [
+    16,
+    32
+   ],
+   "plant_small.png": [
+    16,
+    24
+   ],
+   "coffee_bar.png": [
+    32,
+    40
+   ],
+   "cat_tree.png": [
+    24,
+    48
+   ],
+   "clock.png": [
+    16,
+    16
+   ],
+   "rug_9slice.png": {
+    "size": [
+     48,
+     48
+    ],
+    "slice": 16
+   },
+   "neon_sign_strip.png": {
+    "frame": [
+     32,
+     16
+    ],
+    "frames": 3,
+    "anim": "0,0,0,1,0,2 @ 8fps (flicker)"
+   }
+  },
+  "previews": [
+   "preview/room_cozy_wood@4x.png",
+   "preview/room_cyber_violet@4x.png",
+   "preview/room_midnight_neon@4x.png",
+   "preview/room_cozy_wood_bare@4x.png",
+   "preview/room_cyber_violet_bare@4x.png",
+   "preview/room_midnight_neon_bare@4x.png"
+  ],
+  "character_sources_in_previews": {
+   "cozy_wood": {
+    "gemini": "characters/gemini_strip.png",
+    "chatgpt": "characters/chatgpt_strip.png",
+    "claude": "characters/claude_strip.png"
+   },
+   "cyber_violet": {
+    "gemini": "characters/gemini_strip.png",
+    "chatgpt": "characters/chatgpt_strip.png",
+    "claude": "characters/claude_strip.png"
+   },
+   "midnight_neon": {
+    "gemini": "characters/gemini_strip.png",
+    "chatgpt": "characters/chatgpt_strip.png",
+    "claude": "characters/claude_strip.png"
+   }
+  },
+  "generator": "tools/gen_office.py"
+ },
+ "characters": {
+  "owner": "thumb-artist",
+  "generator": "tools/gen_characters.py",
+  "meta": "characters/characters.json",
+  "preview": [
+   "preview/characters_sheet@4x.png",
+   "preview/characters_zoom@10x.png"
+  ],
+  "cell": [
+   32,
+   32
+  ],
+  "frames": 10,
+  "desk_top_y": 26,
+  "anchor": "cell centre x=16; rows >= desk_top_y are hidden by desk front",
+  "layering": [
+   "chair",
+   "character",
+   "desk+monitor"
+  ],
+  "animations": {
+   "idle": {
+    "from": 0,
+    "to": 3,
+    "fps": 4,
+    "loop": true
+   },
+   "typing": {
+    "from": 4,
+    "to": 7,
+    "fps": 8,
+    "loop": true
+   },
+   "thinking": {
+    "from": 8,
+    "to": 9,
+    "fps": 2,
+    "loop": true
+   }
+  },
+  "sprites": {
+   "gemini": {
+    "file": "characters/gemini_strip.png",
+    "file_4x": "characters/gemini_strip@4x.png",
+    "colours": 32,
+    "role": "lead"
+   },
+   "chatgpt": {
+    "file": "characters/chatgpt_strip.png",
+    "file_4x": "characters/chatgpt_strip@4x.png",
+    "colours": 27,
+    "role": "lead"
+   },
+   "claude": {
+    "file": "characters/claude_strip.png",
+    "file_4x": "characters/claude_strip@4x.png",
+    "colours": 27,
+    "role": "lead"
+   },
+   "subagent": {
+    "file": "characters/subagent_strip.png",
+    "file_4x": "characters/subagent_strip@4x.png",
+    "colours": 23,
+    "role": "subagent"
+   },
+   "subagent_mint": {
+    "file": "characters/subagent_mint_strip.png",
+    "file_4x": "characters/subagent_mint_strip@4x.png",
+    "colours": 23,
+    "role": "subagent"
+   },
+   "subagent_coral": {
+    "file": "characters/subagent_coral_strip.png",
+    "file_4x": "characters/subagent_coral_strip@4x.png",
+    "colours": 23,
+    "role": "subagent"
+   }
+  }
+ },
+ "vfx_ui": {
+  "owner": "web-art-director",
+  "spec": "pixel_office_art_spec.md",
+  "css": [
+   "vfx/vfx.inline.css",
+   "vfx/vfx.css"
+  ],
+  "generator": "tools/gen_vfx.py",
+  "mock": {
+   "html": "preview/mock.html",
+   "builder": "tools/build_mock.py",
+   "template": "tools/mock_template.html",
+   "snapshot": "preview/snapshot.sample.json",
+   "screenshots": [
+    "preview/mock_grid.png",
+    "preview/mock_sheet.png",
+    "preview/mock_sheet_charts.png"
+   ]
+  },
+  "sprites": {
+   "bubble_working": {
+    "file": "vfx/bubble_working.png",
+    "preview": "vfx/bubble_working@4x.png",
+    "frameW": 45,
+    "frameH": 14,
+    "frames": 4,
+    "fps": 4,
+    "loop": true,
+    "anchor": {
+     "x": 5,
+     "y": 13,
+     "note": "tail tip; place over character head (cell x\u224816,y\u22482)"
+    }
+   },
+   "bubble_idle": {
+    "file": "vfx/bubble_idle.png",
+    "preview": "vfx/bubble_idle@4x.png",
+    "frameW": 30,
+    "frameH": 14,
+    "frames": 4,
+    "fps": 4,
+    "loop": true,
+    "anchor": {
+     "x": 5,
+     "y": 13,
+     "note": "tail tip; place over character head (cell x\u224816,y\u22482)"
+    }
+   },
+   "bubble_thinking": {
+    "file": "vfx/bubble_thinking.png",
+    "preview": "vfx/bubble_thinking@4x.png",
+    "frameW": 49,
+    "frameH": 14,
+    "frames": 4,
+    "fps": 3,
+    "loop": true,
+    "anchor": {
+     "x": 5,
+     "y": 13,
+     "note": "tail tip; place over character head (cell x\u224816,y\u22482)"
+    }
+   },
+   "bubble_icon_working": {
+    "file": "vfx/bubble_icon_working.png",
+    "preview": "vfx/bubble_icon_working@4x.png",
+    "frameW": 14,
+    "frameH": 14,
+    "frames": 4,
+    "fps": 4,
+    "loop": true,
+    "anchor": {
+     "x": 5,
+     "y": 13
+    }
+   },
+   "bubble_icon_idle": {
+    "file": "vfx/bubble_icon_idle.png",
+    "preview": "vfx/bubble_icon_idle@4x.png",
+    "frameW": 14,
+    "frameH": 14,
+    "frames": 4,
+    "fps": 4,
+    "loop": true,
+    "anchor": {
+     "x": 5,
+     "y": 13
+    }
+   },
+   "bubble_icon_thinking": {
+    "file": "vfx/bubble_icon_thinking.png",
+    "preview": "vfx/bubble_icon_thinking@4x.png",
+    "frameW": 14,
+    "frameH": 14,
+    "frames": 4,
+    "fps": 3,
+    "loop": true,
+    "anchor": {
+     "x": 5,
+     "y": 13
+    }
+   },
+   "typing_sparkles_cozy_wood": {
+    "file": "vfx/typing_sparkles_cozy_wood.png",
+    "preview": "vfx/typing_sparkles_cozy_wood@4x.png",
+    "frameW": 16,
+    "frameH": 16,
+    "frames": 6,
+    "fps": 10,
+    "loop": true,
+    "anchor": {
+     "x": 8,
+     "y": 15,
+     "note": "bottom-centre on keyboard (seat cell x=16,y\u224824)"
+    }
+   },
+   "typing_sparkles_cyber_violet": {
+    "file": "vfx/typing_sparkles_cyber_violet.png",
+    "preview": "vfx/typing_sparkles_cyber_violet@4x.png",
+    "frameW": 16,
+    "frameH": 16,
+    "frames": 6,
+    "fps": 10,
+    "loop": true,
+    "anchor": {
+     "x": 8,
+     "y": 15,
+     "note": "bottom-centre on keyboard (seat cell x=16,y\u224824)"
+    }
+   },
+   "typing_sparkles_midnight_neon": {
+    "file": "vfx/typing_sparkles_midnight_neon.png",
+    "preview": "vfx/typing_sparkles_midnight_neon@4x.png",
+    "frameW": 16,
+    "frameH": 16,
+    "frames": 6,
+    "fps": 10,
+    "loop": true,
+    "anchor": {
+     "x": 8,
+     "y": 15,
+     "note": "bottom-centre on keyboard (seat cell x=16,y\u224824)"
+    }
+   },
+   "monitor_glow_cozy_wood": {
+    "file": "vfx/monitor_glow_cozy_wood.png",
+    "preview": "vfx/monitor_glow_cozy_wood@4x.png",
+    "frameW": 32,
+    "frameH": 24,
+    "frames": 4,
+    "fps": 4,
+    "loop": true,
+    "blend": "screen",
+    "anchor": {
+     "x": 16,
+     "y": 11,
+     "note": "centre on monitor screen centre"
+    }
+   },
+   "monitor_glow_cyber_violet": {
+    "file": "vfx/monitor_glow_cyber_violet.png",
+    "preview": "vfx/monitor_glow_cyber_violet@4x.png",
+    "frameW": 32,
+    "frameH": 24,
+    "frames": 4,
+    "fps": 4,
+    "loop": true,
+    "blend": "screen",
+    "anchor": {
+     "x": 16,
+     "y": 11,
+     "note": "centre on monitor screen centre"
+    }
+   },
+   "monitor_glow_midnight_neon": {
+    "file": "vfx/monitor_glow_midnight_neon.png",
+    "preview": "vfx/monitor_glow_midnight_neon@4x.png",
+    "frameW": 32,
+    "frameH": 24,
+    "frames": 4,
+    "fps": 4,
+    "loop": true,
+    "blend": "screen",
+    "anchor": {
+     "x": 16,
+     "y": 11,
+     "note": "centre on monitor screen centre"
+    }
+   },
+   "ambient_motes_cozy_wood": {
+    "file": "vfx/ambient_motes_cozy_wood.png",
+    "preview": "vfx/ambient_motes_cozy_wood@4x.png",
+    "frameW": 64,
+    "frameH": 64,
+    "frames": 4,
+    "fps": 2,
+    "loop": true,
+    "tileable": true,
+    "blend": "screen"
+   },
+   "ambient_motes_cyber_violet": {
+    "file": "vfx/ambient_motes_cyber_violet.png",
+    "preview": "vfx/ambient_motes_cyber_violet@4x.png",
+    "frameW": 64,
+    "frameH": 64,
+    "frames": 4,
+    "fps": 2,
+    "loop": true,
+    "tileable": true,
+    "blend": "screen"
+   },
+   "ambient_motes_midnight_neon": {
+    "file": "vfx/ambient_motes_midnight_neon.png",
+    "preview": "vfx/ambient_motes_midnight_neon@4x.png",
+    "frameW": 64,
+    "frameH": 64,
+    "frames": 4,
+    "fps": 2,
+    "loop": true,
+    "tileable": true,
+    "blend": "screen"
+   },
+   "select_cursor": {
+    "file": "vfx/select_cursor.png",
+    "preview": "vfx/select_cursor@4x.png",
+    "frameW": 8,
+    "frameH": 8,
+    "frames": 2,
+    "fps": 3,
+    "loop": true,
+    "note": "top-left corner; rotate 90/180/270 for others"
+   }
+  }
+ }
+}

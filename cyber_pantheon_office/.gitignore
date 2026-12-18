@@ -1,0 +1,7 @@
+ui/node_modules/
+server/.venv/
+server/.pytest_cache/
+__pycache__/
+*.pyc
+!ui/src/*.ts
+ui/src/generated_assets.ts

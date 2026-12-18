@@ -1,0 +1,12 @@
+{
+  "name": "cyber-pantheon-office",
+  "displayName": "Cyber Pantheon Office",
+  "version": "1.0.0",
+  "description": "Live virtual office floorplan, department status monitor, subagent counters, and activity analytics for Cyber Pantheon inside Antigravity Side Panel and Full-Page Sidebar.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Open Cyber Pantheon Office to inspect all departments and live subagents",
+    "Check which Cyber Pantheon departments are currently running or idle",
+    "Show the Cyber Pantheon subagent distribution and recent activity timeline"
+  ]
+}

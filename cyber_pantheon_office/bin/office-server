@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PLUGIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export OFFICE_APP_HTML="${OFFICE_APP_HTML:-$PLUGIN_DIR/dist/app.html}"
+SERVER_PROJECT="${OFFICE_SERVER_PROJECT:-$PLUGIN_DIR/server}"
+
+# Ensure uv is discoverable even when launched from non-interactive GUI PATH.
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+
+exec uv run --frozen --project "$SERVER_PROJECT" office-server
