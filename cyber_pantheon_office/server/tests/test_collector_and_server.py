@@ -293,18 +293,28 @@ def test_live_activity_probe_and_workspace_uris(tmp_path: Path) -> None:
     con.executemany(
         "INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
-            # Top-level with SQLite IDLE but not_fully_idle=1 -> must promote to RUNNING
-            ("d-orch", "Orchestrator", "Active turn", old_iso, "CASCADE_RUN_STATUS_IDLE", "proj-1", "", "", 1, 0, 10, '["file:///dev/VideoIdea"]'),
+            # Sticky not_fully_idle=1 on an IDLE conversation with old transcript -> MUST stay IDLE (not sticky RUNNING!)
+            ("d-orch", "Orchestrator", "Unread dot idle", old_iso, "CASCADE_RUN_STATUS_IDLE", "proj-1", "", "", 1, 0, 10, '["file:///dev/VideoIdea"]'),
             # Top-level with SQLite IDLE & not_fully_idle=0, but transcript.jsonl written just now -> must promote to RUNNING
             ("d-video", "Video Dev", "Streaming", old_iso, "CASCADE_RUN_STATUS_IDLE", "proj-1", "", "", 0, 0, 20, '["file:///dev/VideoIdea"]'),
             # Top-level with stale transcript -> stays IDLE
             ("d-web", "Web Dev", "Quiet", old_iso, "CASCADE_RUN_STATUS_IDLE", "proj-1", "", "", 0, 0, 5, '["file:///dev/VideoIdea"]'),
+            # Top-level with explicit SQLite RUNNING -> RUNNING
+            ("d-tech", "Tech Support", "Executing", old_iso, "CASCADE_RUN_STATUS_RUNNING", "proj-1", "", "", 1, 0, 15, '["file:///dev/VideoIdea"]'),
             # External workspace conversation -> appears in workspaces list
             ("ext-pet", "Plugin Dev", "Pet work", old_iso, "CASCADE_RUN_STATUS_IDLE", "proj-other", "", "", 0, 0, 30, '["file:///dev/desktop_pet"]'),
         ],
     )
     con.commit()
     con.close()
+
+    # Stale transcript for d-orch (60s ago, even with not_fully_idle=1 -> must stay IDLE)
+    orch_dir = tmp_path / "d-orch" / ".system_generated" / "logs"
+    orch_dir.mkdir(parents=True)
+    orch_file = orch_dir / "transcript.jsonl"
+    orch_file.write_text('{"input_tokens": 100, "output_tokens": 50}\n', encoding="utf-8")
+    old_t = time.time() - 60.0
+    os.utime(orch_file, (old_t, old_t))
 
     # Fresh transcript for d-video (now)
     fresh_dir = tmp_path / "d-video" / ".system_generated" / "logs"
@@ -316,7 +326,6 @@ def test_live_activity_probe_and_workspace_uris(tmp_path: Path) -> None:
     stale_dir.mkdir(parents=True)
     stale_file = stale_dir / "transcript.jsonl"
     stale_file.write_text('{"input_tokens": 100, "output_tokens": 50}\n', encoding="utf-8")
-    old_t = time.time() - 60.0
     os.utime(stale_file, (old_t, old_t))
 
     snap = collect_office_snapshot(
@@ -327,8 +336,9 @@ def test_live_activity_probe_and_workspace_uris(tmp_path: Path) -> None:
         brain_dir=tmp_path,
     )
     by_key = {d["key"]: d for d in snap["departments"]}
-    assert by_key["orchestrator"]["runState"] == "RUNNING"
+    assert by_key["orchestrator"]["runState"] == "IDLE"
     assert by_key["video-dev"]["runState"] == "RUNNING"
+    assert by_key["tech-support"]["runState"] == "RUNNING"
     assert by_key["web-dev"]["runState"] == "IDLE"
     assert by_key["ext-ext-pet"]["workspaceName"] == "desktop_pet"
 

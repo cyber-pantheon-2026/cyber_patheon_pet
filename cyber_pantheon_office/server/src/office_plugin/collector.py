@@ -373,9 +373,10 @@ def _load_from_local_sqlite(
         step_count,
         ws_uris,
     ) in rows:
+        # Do NOT promote IDLE -> RUNNING based on `not_fully_idle` because Antigravity
+        # keeps `not_fully_idle=1` for unread pink dots / dormant swarm boards after a turn ends.
+        # Live turns are detected via exact `status` plus `_probe_live_activity()` mtime checks.
         raw_status = status or ""
-        if (not raw_status or "IDLE" in raw_status.upper()) and not_fully_idle:
-            raw_status = "CASCADE_RUN_STATUS_RUNNING"
         ws_id, ws_name = _parse_workspace_info(ws_uris)
         conv_obj: dict[str, Any] = {
             "id": cid,

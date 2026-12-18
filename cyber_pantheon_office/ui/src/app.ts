@@ -119,8 +119,8 @@ const CAST = ['gemini', 'chatgpt', 'claude'] as const;
 const THEMES: ThemeKey[] = ['cozy_wood', 'cyber_violet', 'midnight_neon'];
 const DECOS: DecoKey[] = ['plants', 'coffee_bar', 'cat_tree', 'neon_sign', 'bookshelves'];
 const LANGS: Array<{ code: Lang; label: string }> = [
-  { code: 'zh-TW', label: '繁中' },
   { code: 'en', label: 'EN' },
+  { code: 'zh-TW', label: '繁中' },
   { code: 'ja', label: '日本語' },
 ];
 const ALL_WS = '__all__';
@@ -192,7 +192,7 @@ function loadSavedLang(): Lang {
   } catch {
     // Ignore storage denial.
   }
-  return 'zh-TW';
+  return 'en';
 }
 
 function setLang(next: Lang): void {
