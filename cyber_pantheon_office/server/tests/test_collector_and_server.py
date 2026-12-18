@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 import httpx
 import pytest
 
-from office_plugin.collector import collect_office_snapshot, read_transcript_usage
+from office_plugin.collector import PLUGIN_VERSION, collect_office_snapshot, read_transcript_usage
 from office_plugin.server import (
     APP_ONLY_META,
     APP_URI,
@@ -92,6 +92,8 @@ def test_collector_maps_8_departments_subagents_and_filters(tmp_path) -> None:
         )
 
     assert snap["connection"]["connected"] is True
+    assert snap["pluginVersion"] == PLUGIN_VERSION
+    assert PLUGIN_VERSION == "2.2.1"
     # 8 canonical + 1 external workspace conversation
     assert snap["kpis"]["totalDepartments"] == 9
     assert snap["kpis"]["runningDepartments"] == 1
@@ -127,6 +129,7 @@ def test_collector_graceful_offline_fallback(tmp_path) -> None:
         )
 
     assert snap["connection"]["connected"] is False
+    assert snap["pluginVersion"] == PLUGIN_VERSION
     assert snap["kpis"]["totalDepartments"] == 8
     assert snap["kpis"]["offlineDepartments"] == 8
     assert snap["kpis"]["runningDepartments"] == 0
@@ -211,6 +214,8 @@ def test_collector_local_sqlite_with_tokens_and_step_count(tmp_path) -> None:
         brain_dir=tmp_path,
     )
     assert snap["connection"]["connected"] is True
+    assert snap["pluginVersion"] == PLUGIN_VERSION
+    assert PLUGIN_VERSION == "2.2.1"
     assert snap["connection"]["source"] == "local_sqlite"
     assert snap["kpis"]["totalDepartments"] == 8
     assert snap["kpis"]["totalInputTokens"] == 5000

@@ -3,7 +3,7 @@ import {
   applyDocumentTheme,
   applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps';
-import { PIXEL_ASSETS, PIXEL_CHARS, PIXEL_LAYOUT } from './generated_assets';
+import { PIXEL_ASSETS, PIXEL_CHARS, PIXEL_LAYOUT, PLUGIN_VERSION } from './generated_assets';
 import { I18N, type Lang } from './i18n';
 
 type ThemeKey = 'cozy_wood' | 'cyber_violet' | 'midnight_neon';
@@ -64,6 +64,7 @@ interface DepartmentInfo {
 
 interface OfficeSnapshot {
   generatedAt: string;
+  pluginVersion?: string;
   projectId: string;
   workspaces?: WorkspaceInfo[];
   connection: {
@@ -192,7 +193,7 @@ const roomNodes = new Map<string, HTMLElement>();
 const roomSigs = new Map<string, string>();
 const prefsMem: Record<string, RoomPrefs> = {};
 
-const app = new App({ name: 'Cyber Pantheon Office', version: '2.2.0' }, {});
+const app = new App({ name: 'Cyber Pantheon Office', version: PLUGIN_VERSION }, {});
 
 function loadSavedLang(): Lang {
   try {
@@ -586,7 +587,7 @@ function mountShell(): void {
       <div class="brand">
         <i class="brand-mark" aria-hidden="true"></i>
         <div>
-          <div class="brand-title"><span id="brand-title-txt">CYBER PANTHEON OFFICE</span> <span id="conn-badge" class="live">LIVE</span></div>
+          <div class="brand-title"><span id="brand-title-txt">CYBER PANTHEON OFFICE</span> <span id="ver-badge" class="ver-badge">v${esc(PLUGIN_VERSION)}</span> <span id="conn-badge" class="live">LIVE</span></div>
           <div id="brand-sub" class="brand-sub"></div>
         </div>
       </div>
@@ -703,6 +704,18 @@ function updateChrome(snap: OfficeSnapshot): void {
   const dict = t();
   const titleTxt = document.getElementById('brand-title-txt');
   if (titleTxt) titleTxt.textContent = dict.brandTitle;
+
+  const verBadge = document.getElementById('ver-badge');
+  if (verBadge) {
+    const uiVer = PLUGIN_VERSION;
+    const srvVer = (snap.pluginVersion || '').trim();
+    const displayVer = srvVer || uiVer;
+    verBadge.textContent = `v${displayVer}`;
+    verBadge.title =
+      srvVer && srvVer !== uiVer
+        ? `Server v${srvVer} · UI v${uiVer}`
+        : `Cyber Pantheon Office v${displayVer}`;
+  }
 
   const badge = document.getElementById('conn-badge');
   if (badge) {

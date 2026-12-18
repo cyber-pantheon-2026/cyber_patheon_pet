@@ -22,6 +22,31 @@ DEFAULT_SUMMARIES_DB = Path.home() / ".gemini" / "antigravity" / "conversation_s
 DEFAULT_BRAIN_DIR = Path.home() / ".gemini" / "antigravity" / "brain"
 LIVE_ACTIVITY_WINDOW_S = 10.0
 
+
+def _read_plugin_version() -> str:
+    """Read plugin version from plugin.json (single source of truth)."""
+    candidates: list[Path] = []
+    app_html = os.environ.get("OFFICE_APP_HTML")
+    if app_html:
+        candidates.append(Path(app_html).resolve().parent.parent / "plugin.json")
+    cur = Path(__file__).resolve()
+    for parent in list(cur.parents)[:8]:
+        candidates.append(parent / "plugin.json")
+    for manifest_path in candidates:
+        if not manifest_path.is_file():
+            continue
+        try:
+            data = json.loads(manifest_path.read_text(encoding="utf-8"))
+            ver = str(data.get("version") or "").strip()
+            if ver:
+                return ver
+        except (OSError, json.JSONDecodeError):
+            continue
+    return "2.2.1"
+
+
+PLUGIN_VERSION = _read_plugin_version()
+
 # In-memory cache: str(path) -> (mtime_ns, size, parsed_usage_or_none)
 _USAGE_CACHE: dict[str, tuple[int, int, dict[str, Any] | None]] = {}
 
@@ -878,6 +903,7 @@ def _assemble_snapshot(
 
     return {
         "generatedAt": now.isoformat(),
+        "pluginVersion": PLUGIN_VERSION,
         "projectId": resolved_project,
         "workspaces": workspaces,
         "connection": connection_info,
@@ -1030,6 +1056,7 @@ def _offline_snapshot(ls_address: str, error: str, now: datetime) -> dict[str, A
     ]
     return {
         "generatedAt": now.isoformat(),
+        "pluginVersion": PLUGIN_VERSION,
         "projectId": DEFAULT_PROJECT_ID,
         "workspaces": [
             {
