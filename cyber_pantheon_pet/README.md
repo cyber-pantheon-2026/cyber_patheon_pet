@@ -7,7 +7,7 @@
 > An interactive anime AI desktop pet extension, voice reader, and cosmic theme for **Google Antigravity IDE** & **VS Code**.
 > Meet the **Cyber Pantheon** trio: **🐱 Hajimi (Gemini Catgirl)**, **☕ Claude-chan (Gentle Big Sister)**, and **🐉 Dragon-chan (ChatGPT White Dragon)** — with full **English / 繁體中文 / 日本語** UI, dialogues, and voices!
 >
-> 🔗 **GitHub Repository**: https://github.com/cyber-pantheon-2026/cyber_patheon_pet  
+> 🔗 **GitHub Repository**: https://github.com/cyber-pantheon-2026/cyber_patheon_plugin  
 > 🛒 **Open VSX Registry**: https://open-vsx.org/extension/cyber-pantheon-2026/cyber-pantheon-pet
 
 ---
@@ -26,13 +26,13 @@
 Search **`Cyber Pantheon Pet`** or `cyber-pantheon-2026.cyber-pantheon-pet` directly in the **Antigravity IDE** / **VS Code** Extensions view and click **Install**.
 
 ### Option 2: Install `.vsix` Package
-1. Download the latest `cyber-pantheon-pet-1.3.1.vsix` from [GitHub Releases](https://github.com/cyber-pantheon-2026/cyber_patheon_pet/releases).
+1. Download the latest `cyber-pantheon-pet-1.3.1.vsix` from [GitHub Releases](https://github.com/cyber-pantheon-2026/cyber_patheon_plugin/releases).
 2. Open the Extensions panel -> click `...` -> **`Install from VSIX...`** and select the file.
 
 ### Option 3: One-Click Script (Extension + Global AI Persona Rules)
 ```bash
-git clone https://github.com/cyber-pantheon-2026/cyber_patheon_pet.git
-cd cyber_patheon_pet
+git clone https://github.com/cyber-pantheon-2026/cyber_patheon_plugin.git
+cd cyber_patheon_plugin/cyber_pantheon_pet
 chmod +x install.sh
 ./install.sh
 ```
@@ -73,4 +73,4 @@ Includes **`Cyber Pantheon Cosmic (Hajimi / Gemini)`** (`themes/bilibili-hajimi-
 ---
 
 ## 📜 License
-MIT License © [cyber-pantheon-2026](https://github.com/cyber-pantheon-2026/cyber_patheon_pet)
+MIT License © [cyber-pantheon-2026](https://github.com/cyber-pantheon-2026/cyber_patheon_plugin)

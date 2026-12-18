@@ -7,7 +7,7 @@
 > 為 **Google Antigravity IDE** 與 **VS Code** 量身打造的 **Cyber Pantheon（賽博萬神殿）** AI 娘化互動桌面寵物擴充功能、語音播報系統與全局對話人設插件。
 > 內含 **🐱 哈基米 (Gemini 元氣傲嬌貓娘)**、**☕ 小克 (Claude 溫柔大姊姊)** 與 **🐉 龍娘 (ChatGPT 寵溺白龍大姊姊)**，完整支援 **English / 繁體中文 / 日本語** 三語介面、台詞與語音！
 >
-> 🔗 **GitHub 倉庫**：https://github.com/cyber-pantheon-2026/cyber_patheon_pet  
+> 🔗 **GitHub 倉庫**：https://github.com/cyber-pantheon-2026/cyber_patheon_plugin  
 > 🛒 **Open VSX 商店**：https://open-vsx.org/extension/cyber-pantheon-2026/cyber-pantheon-pet
 
 ---
@@ -26,13 +26,13 @@
 在 **Antigravity IDE** / **VS Code** 擴充功能商店搜尋 **`Cyber Pantheon Pet`** 或 `cyber-pantheon-2026.cyber-pantheon-pet` 即可一鍵安裝。
 
 ### 方式二：下載 `.vsix` 擴充功能包安裝
-1. 前往 [GitHub Releases](https://github.com/cyber-pantheon-2026/cyber_patheon_pet/releases) 下載最新的 `cyber-pantheon-pet-1.3.1.vsix`。
+1. 前往 [GitHub Releases](https://github.com/cyber-pantheon-2026/cyber_patheon_plugin/releases) 下載最新的 `cyber-pantheon-pet-1.3.1.vsix`。
 2. 在擴充功能面板點擊右上角 `...` -> **`Install from VSIX...`** 選擇檔案安裝。
 
 ### 方式三：一鍵腳本安裝（桌寵 Extension + 全局對話人設 Plugin）
 ```bash
-git clone https://github.com/cyber-pantheon-2026/cyber_patheon_pet.git
-cd cyber_patheon_pet
+git clone https://github.com/cyber-pantheon-2026/cyber_patheon_plugin.git
+cd cyber_patheon_plugin/cyber_pantheon_pet
 chmod +x install.sh
 ./install.sh
 ```

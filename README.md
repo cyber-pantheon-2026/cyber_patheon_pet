@@ -1,32 +1,67 @@
-# Cyber Pantheon Plugins Monorepo
+# 🌟 Cyber Pantheon Plugins Monorepo
 
-This repository is the unified source of truth for **Cyber Pantheon** plugins (Antigravity MCP App UI plugins, desktop pets, and future extensions).
+> Official plugins & extensions monorepo for **Cyber Pantheon** — built for **Google Antigravity** and **VS Code**.
+>
+> 🔗 **GitHub Repository**: https://github.com/cyber-pantheon-2026/cyber_patheon_plugin
 
-## Repository Layout
+---
+
+## 📦 Plugins Catalog
+
+| Plugin | Directory | Description | Quick Install |
+| :--- | :--- | :--- | :--- |
+| **🐱 Cyber Pantheon Pet** | [`cyber_pantheon_pet/`](cyber_pantheon_pet/) | Interactive AI anime desktop pet (Hajimi / Claude-chan / Dragon-chan), tri-lingual voice reader (EN / 繁中 / 日本語), global persona rules, and Cosmic theme for Antigravity IDE & VS Code. | `bash cyber_pantheon_pet/install.sh` |
+| **🏢 Cyber Pantheon Office** | [`cyber_pantheon_office/`](cyber_pantheon_office/) | Live 2D pixel-art virtual office MCP App (Side Pane & Full-Page Sidebar) with animated Q-chibi sprites, zero-token auto-refresh, real local token telemetry, swappable room themes/decor, press-and-hold workspace dropdown, and EN / 繁中 / 日本語 UI. | `bash cyber_pantheon_office/install.sh` |
+
+---
+
+## 📸 Highlights
+
+### 🏢 Cyber Pantheon Office — Pixel Office Simulation
+<p align="center">
+  <img src="cyber_pantheon_office/assets/previews/preview-floorplan.png" alt="Cyber Pantheon Office Floorplan" width="760" />
+</p>
+
+### 🐱 Cyber Pantheon Pet — AI Anime Companion
+| 🇺🇸 English — Hajimi | 🇹🇼 繁體中文 — Claude-chan | 🇯🇵 日本語 — Dragon-chan |
+| :---: | :---: | :---: |
+| <img src="cyber_pantheon_pet/media/previews/preview-en.png" alt="Pet English Preview" width="240" /> | <img src="cyber_pantheon_pet/media/previews/preview-zh.png" alt="Pet ZH-TW Preview" width="240" /> | <img src="cyber_pantheon_pet/media/previews/preview-ja.png" alt="Pet JA Preview" width="240" /> |
+
+---
+
+## 🗂️ Repository Structure
 
 Each plugin lives in its own top-level directory following the `root/<plugin_name>/` convention:
 
 ```text
-cyber_pantheon_plugin/
-├── cyber_pantheon_pet/       # Cyber Pantheon Desktop Pet & VS Code / Antigravity persona extension
-├── cyber_pantheon_office/    # Cyber Pantheon Office — Pixel Office Simulation v2 (Antigravity MCP App UI)
+cyber_patheon_plugin/
+├── cyber_pantheon_pet/       # AI anime desktop pet, voice reader & Cosmic theme (Antigravity / VS Code)
+├── cyber_pantheon_office/    # Pixel Office Simulation v2.1 MCP App UI plugin (Google Antigravity)
 └── README.md
 ```
 
-### Adding a New Plugin
-
-1. Create a dedicated directory `<plugin_name>/` at the repository root.
-2. Keep each plugin self-contained with its own `plugin.json`, `install.sh`, `README.md`, tests, and build tooling.
-3. Never commit `node_modules/`, `.venv/`, `__pycache__/`, auto-generated build caches, or secrets.
-
-## Installed Plugins
-
-### `cyber_pantheon_pet/`
-Bilibili AI gijinka desktop pet & persona plugin. See [cyber_pantheon_pet/README.md](cyber_pantheon_pet/README.md).
-
-### `cyber_pantheon_office/`
-Pixel Office Simulation v2 MCP App plugin for monitoring Cyber Pantheon's 7 departments, live subagent seats, room themes/decor, and real local token telemetry. See [cyber_pantheon_office/README.md](cyber_pantheon_office/README.md).
-
+### Quick Start
 ```bash
+git clone https://github.com/cyber-pantheon-2026/cyber_patheon_plugin.git
+cd cyber_patheon_plugin
+
+# Install Cyber Pantheon Office (MCP App UI)
 bash cyber_pantheon_office/install.sh
+
+# Install Cyber Pantheon Pet (Extension + Global Persona Rules)
+bash cyber_pantheon_pet/install.sh
 ```
+
+---
+
+## 🧩 Conventions for Adding Future Plugins
+
+1. Create a dedicated directory `<plugin_name>/` at the repository root (e.g. `cyber_pantheon_<feature>/`).
+2. Keep each plugin self-contained with its own `plugin.json`, `install.sh`, English-first `README.md`, preview screenshots, tests, and build tooling.
+3. Never commit `node_modules/`, `.venv/`, `__pycache__/`, auto-generated build artifacts, or secrets.
+4. Register the new plugin in the **Plugins Catalog** table above.
+
+---
+
+## 📜 License
+MIT License © [cyber-pantheon-2026](https://github.com/cyber-pantheon-2026/cyber_patheon_plugin)

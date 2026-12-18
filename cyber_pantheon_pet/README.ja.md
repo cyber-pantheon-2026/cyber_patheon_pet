@@ -7,7 +7,7 @@
 > **Google Antigravity IDE** および **VS Code** 向けのインタラクティブな AI 美少女デスクトップペット＆音声読み上げ拡張機能です。
 > **🐱 ハジミ (Gemini 猫娘)**、**☕ クロードちゃん (Claude 優しいお姉さん)**、**🐉 竜娘 (ChatGPT 白竜お姉さん)** の 3 人が **English / 繁體中文 / 日本語** の 3 言語 UI・セリフ・ボイスで開発を応援します！
 >
-> 🔗 **GitHub リポジトリ**：https://github.com/cyber-pantheon-2026/cyber_patheon_pet  
+> 🔗 **GitHub リポジトリ**：https://github.com/cyber-pantheon-2026/cyber_patheon_plugin  
 > 🛒 **Open VSX ストア**：https://open-vsx.org/extension/cyber-pantheon-2026/cyber-pantheon-pet
 
 ---
@@ -26,13 +26,13 @@
 **Antigravity IDE** / **VS Code** の拡張機能検索で **`Cyber Pantheon Pet`** または `cyber-pantheon-2026.cyber-pantheon-pet` を検索してインストールします。
 
 ### 方法 2：`.vsix` パッケージからインストール
-1. [GitHub Releases](https://github.com/cyber-pantheon-2026/cyber_patheon_pet/releases) から最新の `cyber-pantheon-pet-1.3.1.vsix` をダウンロードします。
+1. [GitHub Releases](https://github.com/cyber-pantheon-2026/cyber_patheon_plugin/releases) から最新の `cyber-pantheon-pet-1.3.1.vsix` をダウンロードします。
 2. 拡張機能パネルの右上 `...` -> **`Install from VSIX...`** からインストールしてください。
 
 ### 方法 3：ワンクリックスクリプト
 ```bash
-git clone https://github.com/cyber-pantheon-2026/cyber_patheon_pet.git
-cd cyber_patheon_pet
+git clone https://github.com/cyber-pantheon-2026/cyber_patheon_plugin.git
+cd cyber_patheon_plugin/cyber_pantheon_pet
 chmod +x install.sh
 ./install.sh
 ```
