@@ -1,7 +1,7 @@
 {
   "name": "cyber-pantheon-office",
   "displayName": "Cyber Pantheon Office — Pixel Office Simulation",
-  "version": "2.2.1",
+  "version": "2.3.0",
   "description": "Live 2D pixel-art virtual office floorplan, real-time AI agent status monitor, zero-token auto-refresh, real local token telemetry, customizable room themes/decor, press-and-hold workspace switcher, and EN / 繁中 / 日本語 UI for Google Antigravity.",
   "author": "cyber-pantheon-2026",
   "repository": "https://github.com/cyber-pantheon-2026/cyber_patheon_pet",

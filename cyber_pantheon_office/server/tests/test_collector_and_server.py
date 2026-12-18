@@ -9,12 +9,23 @@ from datetime import datetime, timezone
 import httpx
 import pytest
 
-from office_plugin.collector import PLUGIN_VERSION, collect_office_snapshot, read_transcript_usage
+from office_plugin import collector as collector_mod
+from office_plugin.collector import (
+    PLUGIN_VERSION,
+    _PROBE_CACHE,
+    _SWARM_PARKED_CACHE,
+    _is_swarm_member_parked,
+    _probe_transcript_activity,
+    collect_office_snapshot,
+    read_transcript_usage,
+)
 from office_plugin.server import (
     APP_ONLY_META,
     APP_URI,
     PANE_META,
+    STATE_URI,
     mcp,
+    office_state_json,
     open_office,
     refresh_office_state,
 )
@@ -93,7 +104,7 @@ def test_collector_maps_8_departments_subagents_and_filters(tmp_path) -> None:
 
     assert snap["connection"]["connected"] is True
     assert snap["pluginVersion"] == PLUGIN_VERSION
-    assert PLUGIN_VERSION == "2.2.1"
+    assert PLUGIN_VERSION == "2.3.0"
     # 8 canonical + 1 external workspace conversation
     assert snap["kpis"]["totalDepartments"] == 9
     assert snap["kpis"]["runningDepartments"] == 1
@@ -215,7 +226,7 @@ def test_collector_local_sqlite_with_tokens_and_step_count(tmp_path) -> None:
     )
     assert snap["connection"]["connected"] is True
     assert snap["pluginVersion"] == PLUGIN_VERSION
-    assert PLUGIN_VERSION == "2.2.1"
+    assert PLUGIN_VERSION == "2.3.0"
     assert snap["connection"]["source"] == "local_sqlite"
     assert snap["kpis"]["totalDepartments"] == 8
     assert snap["kpis"]["totalInputTokens"] == 5000
@@ -245,10 +256,16 @@ def test_mcp_app_metadata_and_entrypoints() -> None:
     assert res is not None
     assert res.mime_type == "text/html;profile=mcp-app"
 
+    state_res = mcp._resource_manager._resources.get(STATE_URI)
+    assert state_res is not None
+    assert STATE_URI == "ui://cyber-pantheon-office/state.json"
+    assert state_res.mime_type == "application/json"
 
-def test_tools_return_structured_content(monkeypatch: pytest.MonkeyPatch) -> None:
+
+def test_tools_return_structured_content_and_json_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_snap = {
         "generatedAt": "2026-12-18T00:00:00+00:00",
+        "pluginVersion": "2.3.0",
         "projectId": "proj-1",
         "connection": {"connected": True, "source": "local_sqlite", "lsAddress": "local:db", "error": None},
         "kpis": {
@@ -277,6 +294,10 @@ def test_tools_return_structured_content(monkeypatch: pytest.MonkeyPatch) -> Non
 
     r2 = refresh_office_state()
     assert r2.structured_content == fake_snap
+    assert json.loads(r2.content[0].text) == fake_snap
+
+    raw_state = office_state_json()
+    assert json.loads(raw_state) == fake_snap
 
 
 def test_live_activity_probe_and_workspace_uris(tmp_path: Path) -> None:
@@ -464,5 +485,204 @@ def test_finished_turn_and_dormant_swarm_reconcile_to_idle(tmp_path) -> None:
     assert by_key["web-dev"]["runState"] == "IDLE"
     assert by_key["plugin-dev"]["runState"] == "RUNNING"
     assert snap["kpis"]["runningDepartments"] == 1
+
+
+def test_subagent_summary_usage_and_top12_telemetry_cap(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Attach real summary + usage only on top 12 subagents sorted by updateTime desc; never fabricate."""
+    top = [
+        {
+            "id": "dept-orch-subtest",
+            "annotations": {"title": "Orchestrator"},
+            "metadata": {"projectId": "proj-1"},
+            "state": {"runState": "RUN_STATE_IDLE", "updateTime": "2026-12-18T12:00:00Z", "summary": "Lead"},
+        }
+    ]
+    # 15 subagents: newest 12 (idx 3..14) are returned; oldest 3 (idx 0..2) must NOT trigger transcript reads
+    subagents = []
+    for i in range(15):
+        cid = f"sub-worker-{i:02d}"
+        subagents.append(
+            {
+                "id": cid,
+                "annotations": {"title": f"worker-{i:02d}"},
+                "state": {
+                    "runState": "RUN_STATE_IDLE",
+                    "updateTime": f"2026-12-18T12:{i:02d}:00Z",
+                    "summary": f"  Task summary #{i:02d} " + ("x" * 260),
+                },
+            }
+        )
+
+    # Create real transcript ONLY for worker-14 (newest, in top 12) and worker-00 (oldest, outside top 12)
+    # Set file mtimes to match their chronological order so _reconcile_run_state keeps worker-00 oldest.
+    import os
+
+    for cid, inp, out, cache, mtime_iso in (
+        ("sub-worker-14", 1200, 300, 4000, "2026-12-18T12:14:00+00:00"),
+        ("sub-worker-00", 9999, 999, 9999, "2026-12-18T12:00:00+00:00"),
+    ):
+        log_dir = tmp_path / cid / ".system_generated" / "logs"
+        log_dir.mkdir(parents=True)
+        tf = log_dir / "transcript.jsonl"
+        tf.write_text(
+            json.dumps(
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "status": "DONE",
+                    "input_tokens": inp,
+                    "output_tokens": out,
+                    "cache_read_tokens": cache,
+                    "model": "gemini-4-neon-high",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        ts = datetime.fromisoformat(mtime_iso).timestamp()
+        os.utime(tf, (ts, ts))
+
+    read_ids: list[str] = []
+    orig_read_usage = collector_mod.read_transcript_usage
+
+    def spy_read_usage(conversation_id, brain_dir=None):
+        if conversation_id:
+            read_ids.append(conversation_id)
+        return orig_read_usage(conversation_id, brain_dir=brain_dir)
+
+    monkeypatch.setattr(collector_mod, "read_transcript_usage", spy_read_usage)
+
+    with httpx.Client(transport=_mock_transport(top, {"dept-orch-subtest": subagents})) as client:
+        snap = collect_office_snapshot(
+            project_id="proj-1",
+            ls_address="localhost:9999",
+            csrf_token="test-token",
+            http_client=client,
+            brain_dir=tmp_path,
+        )
+
+    by_key = {d["key"]: d for d in snap["departments"]}
+    orch = by_key["orchestrator"]
+    assert orch["totalSubagents"] == 15
+    assert len(orch["subagents"]) == 12
+    assert orch["subagents"][0]["id"] == "sub-worker-14"
+    assert orch["subagents"][-1]["id"] == "sub-worker-03"
+
+    # Top subagent has real usage + truncated 240-char summary
+    first = orch["subagents"][0]
+    assert len(first["summary"]) == 240
+    assert first["summary"].startswith("Task summary #14")
+    assert first["usage"] == {
+        "inputTokens": 1200,
+        "outputTokens": 300,
+        "cacheReadTokens": 4000,
+        "totalTokens": 1500,
+        "turns": 1,
+        "model": "gemini-4-neon-high",
+    }
+
+    # Subagent without transcript has usage=None (never fabricated)
+    second = orch["subagents"][1]
+    assert second["id"] == "sub-worker-13"
+    assert second["usage"] is None
+    assert second["summary"].startswith("Task summary #13")
+
+    # Hidden subagents outside top 12 were never parsed for token usage
+    assert "sub-worker-00" not in read_ids
+    assert "sub-worker-01" not in read_ids
+    assert "sub-worker-02" not in read_ids
+    assert "sub-worker-14" in read_ids
+
+
+def test_probe_cache_and_swarm_parked_cache(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify _PROBE_CACHE avoids re-reading unchanged transcripts and invalidates on updates."""
+    cid = "cid-cache-probe-1"
+    _PROBE_CACHE.pop(cid, None)
+
+    log_dir = tmp_path / cid / ".system_generated" / "logs"
+    log_dir.mkdir(parents=True)
+    transcript = log_dir / "transcript.jsonl"
+    transcript.write_text(
+        json.dumps({"step_index": 1, "type": "PLANNER_RESPONSE", "status": "DONE", "content": "Finished"}) + "\n",
+        encoding="utf-8",
+    )
+
+    read_calls = 0
+    orig_read_last = collector_mod._read_last_transcript_entry
+
+    def spy_read_last(path):
+        nonlocal read_calls
+        read_calls += 1
+        return orig_read_last(path)
+
+    monkeypatch.setattr(collector_mod, "_read_last_transcript_entry", spy_read_last)
+
+    now = datetime.now(timezone.utc)
+    # Cold call reads transcript once and populates _PROBE_CACHE
+    streaming1, terminal1, _, _, _ = _probe_transcript_activity(cid, tmp_path, now)
+    assert streaming1 is False
+    assert terminal1 is True
+    assert read_calls == 1
+    assert cid in _PROBE_CACHE
+    assert len(_PROBE_CACHE[cid]) == 5
+    assert _PROBE_CACHE[cid][4] is True
+
+    # Warm call hits _PROBE_CACHE -> zero extra file reads
+    streaming2, terminal2, _, _, _ = _probe_transcript_activity(cid, tmp_path, now)
+    assert streaming2 is False
+    assert terminal2 is True
+    assert read_calls == 1
+
+    # Appending a new active tool-call line changes size/mtime -> invalidates cache and re-reads
+    with transcript.open("a", encoding="utf-8") as f:
+        f.write(
+            json.dumps(
+                {
+                    "step_index": 2,
+                    "type": "PLANNER_RESPONSE",
+                    "status": "DONE",
+                    "tool_calls": [{"name": "read_file"}],
+                }
+            )
+            + "\n"
+        )
+    streaming3, terminal3, _, _, _ = _probe_transcript_activity(cid, tmp_path, datetime.now(timezone.utc))
+    assert streaming3 is True
+    assert terminal3 is False
+    assert read_calls == 2
+    assert _PROBE_CACHE[cid][4] is False
+
+    # Test _SWARM_PARKED_CACHE caching & invalidation
+    swarm_dir = tmp_path / cid / ".system_generated" / "swarm"
+    swarm_dir.mkdir(parents=True)
+    members_file = swarm_dir / "members.json"
+    members_file.write_text(
+        json.dumps({"members": {"worker": {"conversation_id": cid, "wake_mode": "mentions", "killed": False}}}),
+        encoding="utf-8",
+    )
+    _SWARM_PARKED_CACHE.clear()
+    json_loads_calls = 0
+    orig_loads = collector_mod.json.loads
+
+    def spy_loads(s, *args, **kwargs):
+        nonlocal json_loads_calls
+        json_loads_calls += 1
+        return orig_loads(s, *args, **kwargs)
+
+    monkeypatch.setattr(collector_mod.json, "loads", spy_loads)
+
+    assert _is_swarm_member_parked(cid, tmp_path) is True
+    assert json_loads_calls == 1
+    # Warm hit: no re-parse
+    assert _is_swarm_member_parked(cid, tmp_path) is True
+    assert json_loads_calls == 1
+
+    # Mutate members.json -> active (wake_mode="") -> cache invalidates and returns False
+    members_file.write_text(
+        json.dumps({"members": {"worker": {"conversation_id": cid, "wake_mode": "", "killed": False}}}),
+        encoding="utf-8",
+    )
+    assert _is_swarm_member_parked(cid, tmp_path) is False
+    assert json_loads_calls == 2
+
 
 

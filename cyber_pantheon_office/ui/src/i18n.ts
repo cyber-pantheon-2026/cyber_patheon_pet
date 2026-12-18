@@ -35,6 +35,25 @@ export interface Dict {
   footTotal: string;
   tokShort: string;
   close: string;
+  back: string;
+  openDeptChat: string;
+  openSubChat: string;
+  openedChat: string;
+  copiedLink: string;
+  copyFailed: string;
+  inspectSubagent: string;
+  subagentDetails: string;
+  parentDept: string;
+  ioCacheLabel: string;
+  deptTokenShareKpi: string;
+  ofDeptPool: string;
+  stepCountLabel: string;
+  subTokenBreakdown: string;
+  deptTokenShare: string;
+  parentLeadTag: string;
+  thisSubTag: string;
+  otherSiblings: string;
+  poolShort: string;
   details: string;
   role: string;
   summary: string;
@@ -132,6 +151,25 @@ export const I18N: Record<Lang, Dict> = {
     footTotal: '總計',
     tokShort: 'TOK',
     close: '關閉 ✕',
+    back: '← 返回',
+    openDeptChat: '前往部門對話',
+    openSubChat: '前往子代理對話',
+    openedChat: '已開啟！',
+    copiedLink: '已複製連結！',
+    copyFailed: '無法複製',
+    inspectSubagent: '檢視子代理詳細分析',
+    subagentDetails: '子代理資訊',
+    parentDept: '所屬部門',
+    ioCacheLabel: '輸入 / 輸出 / 快取',
+    deptTokenShareKpi: '部門 TOKEN 佔比',
+    ofDeptPool: '佔部門總池',
+    stepCountLabel: '執行步數',
+    subTokenBreakdown: '子代理 TOKEN 組成',
+    deptTokenShare: '部門 TOKEN 佔比對照',
+    parentLeadTag: '部門主對話',
+    thisSubTag: '此子代理',
+    otherSiblings: '其他子代理',
+    poolShort: '總池',
     details: '部門資訊',
     role: '職責',
     summary: '近期摘要',
@@ -276,6 +314,25 @@ export const I18N: Record<Lang, Dict> = {
     footTotal: 'TOTAL',
     tokShort: 'TOK',
     close: 'CLOSE ✕',
+    back: '← Back',
+    openDeptChat: 'Open Chat',
+    openSubChat: 'Open Subagent Chat',
+    openedChat: 'OPENED!',
+    copiedLink: 'COPIED LINK!',
+    copyFailed: 'COPY FAILED',
+    inspectSubagent: 'Inspect subagent analytics',
+    subagentDetails: 'SUBAGENT DETAILS',
+    parentDept: 'PARENT DEPT',
+    ioCacheLabel: 'IN / OUT / CACHE',
+    deptTokenShareKpi: 'DEPT TOKEN SHARE',
+    ofDeptPool: 'OF DEPT POOL',
+    stepCountLabel: 'STEP COUNT',
+    subTokenBreakdown: 'SUBAGENT TOKEN BREAKDOWN',
+    deptTokenShare: 'DEPARTMENT TOKEN SHARE',
+    parentLeadTag: 'DEPT LEAD',
+    thisSubTag: 'THIS SUB',
+    otherSiblings: 'OTHER SUBS',
+    poolShort: 'POOL',
     details: 'DETAILS',
     role: 'ROLE',
     summary: 'SUMMARY',
@@ -420,6 +477,25 @@ export const I18N: Record<Lang, Dict> = {
     footTotal: '合計',
     tokShort: 'TOK',
     close: '閉じる ✕',
+    back: '← 戻る',
+    openDeptChat: 'チャットを開く',
+    openSubChat: 'サブエージェント会話',
+    openedChat: '開きました！',
+    copiedLink: 'リンクをコピー！',
+    copyFailed: 'コピー失敗',
+    inspectSubagent: 'サブエージェント詳細を表示',
+    subagentDetails: 'サブエージェント詳細',
+    parentDept: '所属部門',
+    ioCacheLabel: '入力 / 出力 / キャッシュ',
+    deptTokenShareKpi: '部門トークン比率',
+    ofDeptPool: '部門合計比',
+    stepCountLabel: 'ステップ数',
+    subTokenBreakdown: 'サブエージェント内訳',
+    deptTokenShare: '部門トークン比較',
+    parentLeadTag: '部門メイン',
+    thisSubTag: '対象',
+    otherSiblings: '他のサブ',
+    poolShort: '合計',
     details: '部門詳細',
     role: '担当領域',
     summary: '直近サマリー',

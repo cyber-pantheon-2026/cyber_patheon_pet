@@ -26,7 +26,11 @@ interface SubagentInfo {
   runState: string;
   updateTime: string | null;
   stepCount?: number | null;
+  summary?: string;
+  usage?: TokenUsage | null;
 }
+
+type RefreshTransport = 'tool_refresh' | 'resource_state' | 'tool_open';
 
 interface WorkspaceInfo {
   id: string;
@@ -143,7 +147,9 @@ const DEFAULT_DECO: Record<ThemeKey, DecoKey[]> = {
 };
 
 const WORKING_FRESH_MS = 120_000; // RUNNING + no update > 2m => thinking
-const REFRESH_TIMEOUT_MS = 8_000; // Prevent hung MCP calls from deadlocking isRefreshing
+const REFRESH_TIMEOUT_MS = 10_000; // 10s per-transport timeout guard via Promise.race
+const MAX_INFLIGHT_MS = REFRESH_TIMEOUT_MS * 3 + 2_000; // Allow full 3-tier fallback before watchdog intervenes
+const ALL_REFRESH_TRANSPORTS: RefreshTransport[] = ['tool_refresh', 'resource_state', 'tool_open'];
 const MAX_SEATS = 6; // 1 lead + up to 5 subagents
 const SG = PIXEL_LAYOUT.seat_grid;
 const SLOTS: Array<[number, number]> = Array.from({ length: MAX_SEATS }, (_, i) => [
@@ -157,6 +163,7 @@ let lang: Lang = loadSavedLang();
 let selectedWorkspace: string | null = null; // null => auto-pick primary workspace on first snapshot
 let statusFilter: StatusFilter = 'all';
 let openDeptKey: string | null = null;
+let openSubId: string | null = null;
 let autoRefreshSec: 0 | 5 | 10 = 5;
 let refreshTimer: number | null = null;
 let watchdogTimer: number | null = null;
@@ -166,12 +173,14 @@ let inFlightStartedAt = 0;
 let lastPollAttemptAt = 0;
 let consecutivePollErrors = 0;
 let lastPollError: string | null = null;
+let activeRefreshTransport: RefreshTransport | null = null;
 let hostConnected = false;
 let shellMounted = false;
 let lastTriggerEl: HTMLElement | null = null;
+let lastSubTriggerEl: HTMLElement | null = null;
 let copyFeedback = '';
 
-// Modal mounted state (zero-flash in-place patching)
+// Layer 1 modal mounted state (zero-flash in-place patching)
 let mountedSheetKey: string | null = null;
 let mountedSheetLang: Lang | null = null;
 let sheetHeroSig = '';
@@ -179,6 +188,16 @@ let sheetUnitsSig = '';
 let sheetHistSig = '';
 let sheetSubsSig = '';
 let sheetHasTokenChart = false;
+
+// Layer 2 subagent modal mounted state (zero-flash in-place patching)
+let mountedSubDeptKey: string | null = null;
+let mountedSubId: string | null = null;
+let mountedSubLang: Lang | null = null;
+let mountedSubHasUsage = false;
+let subShareBarKeysSig = '';
+
+// Transient button flash states (survives 5s auto-refresh ticks)
+const chatBtnFlashes = new Map<string, { label: string; cls: string; timer: number }>();
 
 // Press-and-hold Workspace Dropdown state
 let wsMenuOpen = false;
@@ -352,6 +371,111 @@ function statusKeyFor(d: DepartmentInfo): 'WORKING' | 'THINKING' | 'IDLE' | 'OFF
   if (d.runState === 'CANCELLING') return 'CANCELLING';
   if (d.runState === 'OFFLINE') return 'OFFLINE';
   return 'IDLE';
+}
+
+function subStatusKeyFor(s: SubagentInfo): 'WORKING' | 'THINKING' | 'IDLE' | 'CANCELLING' {
+  if (s.runState === 'RUNNING') {
+    return seatState(s.runState, s.updateTime) === 'thinking' ? 'THINKING' : 'WORKING';
+  }
+  if (s.runState === 'CANCELLING') return 'CANCELLING';
+  return 'IDLE';
+}
+
+function formatErrorSnippet(msg: string, maxLen = 84): string {
+  const clean = msg.replace(/\s+/g, ' ').trim();
+  return clean.length > maxLen ? `${clean.slice(0, maxLen - 1)}…` : clean;
+}
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall through to execCommand fallback for sandboxed iframes.
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    ta.style.top = '0';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function applyChatBtnState(btn: HTMLElement | null, defaultLabel: string): void {
+  if (!btn) return;
+  const flash = btn.id ? chatBtnFlashes.get(btn.id) : undefined;
+  btn.classList.remove('is-success', 'is-copied', 'is-warn');
+  if (flash) {
+    btn.textContent = flash.label;
+    btn.classList.add(flash.cls);
+  } else {
+    const desiredHtml = `${esc(defaultLabel)}<span class="btn-ico" aria-hidden="true">↗</span>`;
+    if (btn.innerHTML !== desiredHtml) {
+      btn.innerHTML = desiredHtml;
+    }
+  }
+}
+
+function flashChatButton(btn: HTMLElement | undefined, tempLabel: string, cls: string): void {
+  if (!btn) return;
+  const key = btn.id;
+  if (key) {
+    const prev = chatBtnFlashes.get(key);
+    if (prev) window.clearTimeout(prev.timer);
+    const timer = window.setTimeout(() => {
+      chatBtnFlashes.delete(key);
+      const latestBtn = document.getElementById(key);
+      if (latestBtn) {
+        const dict = t();
+        applyChatBtnState(latestBtn, key === 'sub-open-chat' ? dict.openSubChat : dict.openDeptChat);
+      }
+    }, 1600);
+    chatBtnFlashes.set(key, { label: tempLabel, cls, timer });
+    applyChatBtnState(btn, tempLabel);
+    return;
+  }
+  const orig = btn.innerHTML;
+  btn.textContent = tempLabel;
+  btn.classList.add(cls);
+  window.setTimeout(() => {
+    btn.classList.remove(cls);
+    btn.innerHTML = orig;
+  }, 1600);
+}
+
+async function openConversationChat(conversationId: string, triggerBtn?: HTMLElement): Promise<void> {
+  if (!conversationId) return;
+  const url = `conversation://${conversationId}`;
+  const dict = t();
+  let opened = false;
+  if (hostConnected) {
+    try {
+      const res = await app.openLink({ url });
+      if (!res?.isError) {
+        opened = true;
+      }
+    } catch {
+      opened = false;
+    }
+  }
+  if (opened) {
+    flashChatButton(triggerBtn, dict.openedChat, 'is-success');
+    return;
+  }
+  const copied = await copyTextToClipboard(url);
+  flashChatButton(triggerBtn, copied ? dict.copiedLink : dict.copyFailed, copied ? 'is-copied' : 'is-warn');
 }
 
 function seatsFor(d: DepartmentInfo) {
@@ -718,17 +842,26 @@ function updateChrome(snap: OfficeSnapshot): void {
   }
 
   const badge = document.getElementById('conn-badge');
+  const isOffline = !snap.connection.connected;
+  const isRetrying = !isOffline && consecutivePollErrors >= 2;
   if (badge) {
-    const isOffline = !snap.connection.connected;
-    const isRetrying = !isOffline && consecutivePollErrors >= 2;
     badge.textContent = isOffline ? dict.offline : isRetrying ? dict.retrying : dict.live;
     badge.classList.toggle('offline', isOffline);
     badge.classList.toggle('retrying', isRetrying);
-    badge.title = isRetrying && lastPollError ? lastPollError : '';
+    badge.title = lastPollError ? lastPollError : '';
   }
   const sub = document.getElementById('brand-sub');
   if (sub) {
-    sub.textContent = `${dict.brandSubPrefix}・${snap.connection.source || 'live'} (${dict.zeroToken})`;
+    const baseSub = `${dict.brandSubPrefix}・${snap.connection.source || 'live'} (${dict.zeroToken})`;
+    if (isRetrying && lastPollError) {
+      sub.innerHTML = `${esc(baseSub)}<span class="poll-err-hint" title="${esc(lastPollError)}">· ⚠ ${esc(formatErrorSnippet(lastPollError))}</span>`;
+      sub.title = lastPollError;
+    } else {
+      if (sub.textContent !== baseSub || sub.querySelector('.poll-err-hint')) {
+        sub.textContent = baseSub;
+      }
+      sub.title = '';
+    }
   }
   const clock = document.getElementById('upd-clock');
   if (clock) {
@@ -874,6 +1007,12 @@ function renderAll(): void {
       syncSheet(openDeptKey, false);
     }
   }
+  if (openDeptKey && openSubId) {
+    const subDlg = document.getElementById('sub-sheet') as HTMLDialogElement | null;
+    if (subDlg?.open) {
+      syncSubSheet(openDeptKey, openSubId, false);
+    }
+  }
 }
 
 // ── Zero-Flash Bottom-Sheet Modal with Smooth Lerp ───────────────────────────
@@ -908,12 +1047,15 @@ function mountSheetSkeleton(panel: HTMLElement, snap: OfficeSnapshot, d: Departm
   panel.innerHTML = `
     <div class="sheet-grabber" id="grab" aria-hidden="true"></div>
     <div class="sh-head">
-      <div>
+      <div class="sh-head-main">
         <div class="sh-title" id="sh-title">${esc(loc.name)}</div>
         <div class="sh-sub" id="sh-sub">${esc(loc.sub)} · ${esc(loc.zone)}</div>
       </div>
-      <span id="sh-state" class="state-tag ${esc(tagClass)}" style="margin-left:6px">${esc(dict.status[stKey])}</span>
-      <button class="pbtn sh-close" type="button" id="sh-close" aria-label="${esc(dict.close)}">${esc(dict.close)}</button>
+      <span id="sh-state" class="state-tag ${esc(tagClass)}">${esc(dict.status[stKey])}</span>
+      <div class="sh-actions">
+        <button class="pbtn pbtn-accent sh-open-chat" type="button" id="sh-open-chat" data-open-chat="${esc(d.conversationId || '')}" ${d.conversationId ? '' : 'hidden disabled'}>${esc(dict.openDeptChat)}<span class="btn-ico" aria-hidden="true">↗</span></button>
+        <button class="pbtn sh-close" type="button" id="sh-close" aria-label="${esc(dict.close)}">${esc(dict.close)}</button>
+      </div>
     </div>
     <div id="sheet-hero" class="stage-wrap sheet-stage" style="margin-top:12px;--letterbox:${PIXEL_LAYOUT.letterbox[p.theme]}">${stageHTML(d)}</div>
     <div id="sheet-body" class="sheet-body">
@@ -1025,11 +1167,19 @@ function patchSheetInPlace(panel: HTMLElement, snap: OfficeSnapshot, d: Departme
   const stKey = statusKeyFor(d);
   const tagClass = stKey === 'THINKING' ? 'CANCELLING' : d.runState;
 
-  // 1. Header status badge
+  // 1. Header status badge & Open Chat button
   const stTag = panel.querySelector('#sh-state');
   if (stTag) {
     stTag.className = `state-tag ${tagClass}`;
     stTag.textContent = dict.status[stKey];
+  }
+  const openChatBtn = panel.querySelector<HTMLButtonElement>('#sh-open-chat');
+  if (openChatBtn) {
+    const hasConv = Boolean(d.conversationId);
+    openChatBtn.hidden = !hasConv;
+    openChatBtn.disabled = !hasConv;
+    openChatBtn.dataset.openChat = d.conversationId || '';
+    applyChatBtnState(openChatBtn, dict.openDeptChat);
   }
 
   // 2. Hero stage: ONLY update if seats/runState/theme/deco actually changed (zero flicker!)
@@ -1188,9 +1338,11 @@ function patchSheetInPlace(panel: HTMLElement, snap: OfficeSnapshot, d: Departme
     setTokRow('cache', u.cacheReadTokens);
   }
 
-  // 9. Subagents list (diffed by signature)
+  // 9. Subagents list (clickable rows -> Layer 2 modal, diffed by signature)
   setTxt('subs-count', `(${d.subagents.length} / ${d.totalSubagents})`);
-  const nextSubsSig = JSON.stringify(d.subagents.map((s) => [s.id, s.runState, seatState(s.runState, s.updateTime)]));
+  const nextSubsSig = JSON.stringify(
+    d.subagents.map((s) => [s.id, s.label, s.runState, seatState(s.runState, s.updateTime), Boolean(s.usage)])
+  );
   const subsEl = q('subs-list');
   if (subsEl) {
     if (nextSubsSig !== sheetSubsSig) {
@@ -1200,12 +1352,17 @@ function patchSheetInPlace(panel: HTMLElement, snap: OfficeSnapshot, d: Departme
             const c = CAST[(i + 1) % CAST.length];
             const state = seatState(s.runState, s.updateTime);
             const charUrl = PIXEL_CHARS[c];
-            return `<div class="sub">
+            const tokPill = s.usage
+              ? `<span class="sub-tok" data-sub-tok="${esc(s.id)}">${fmtTokens(s.usage.totalTokens)} ${esc(dict.tokShort)}</span>`
+              : '';
+            return `<button type="button" class="sub sub-btn" data-open-sub="${esc(s.id)}" title="${esc(dict.inspectSubagent)} · ${esc(s.id)}">
               <i class="head" style="background-image:${charUrl ? `url(${charUrl})` : 'none'};background-position:${state === 'working' ? -96 : 0}px 0" aria-hidden="true"></i>
-              <span class="lbl" title="${esc(s.id)}">${esc(s.label)} <span class="id">${esc(s.shortId)}</span></span>
+              <span class="lbl">${esc(s.label)} <span class="id">${esc(s.shortId)}</span></span>
+              <span class="sub-tok-wrap">${tokPill}</span>
               <span class="st"><i class="sprite vfx-bubble icon ${state}"></i></span>
               <span class="t" data-sub-t="${esc(s.id)}">${relTime(s.updateTime)}</span>
-            </div>`;
+              <span class="sub-chev" aria-hidden="true">›</span>
+            </button>`;
           })
           .join('') || `<p class="legend">${esc(dict.noSubagents)}</p>`;
       sheetSubsSig = nextSubsSig;
@@ -1213,6 +1370,11 @@ function patchSheetInPlace(panel: HTMLElement, snap: OfficeSnapshot, d: Departme
       for (const s of d.subagents) {
         const tEl = subsEl.querySelector(`[data-sub-t="${CSS.escape(s.id)}"]`);
         if (tEl) tEl.textContent = relTime(s.updateTime);
+        if (s.usage) {
+          const tokEl = subsEl.querySelector(`[data-sub-tok="${CSS.escape(s.id)}"]`);
+          const nextTok = `${fmtTokens(s.usage.totalTokens)} ${dict.tokShort}`;
+          if (tokEl && tokEl.textContent !== nextTok) tokEl.textContent = nextTok;
+        }
       }
     }
   }
@@ -1269,6 +1431,14 @@ function openSheet(key: string, trigger?: HTMLElement | null): void {
 }
 
 function closeSheet(): void {
+  const subDlg = document.getElementById('sub-sheet') as HTMLDialogElement | null;
+  if (subDlg?.open) {
+    openSubId = null;
+    mountedSubDeptKey = null;
+    mountedSubId = null;
+    subDlg.close();
+    subDlg.classList.remove('closing');
+  }
   const dlg = document.getElementById('sheet') as HTMLDialogElement | null;
   if (!dlg || !dlg.open) return;
   const closedKey = openDeptKey;
@@ -1296,7 +1466,486 @@ function closeSheet(): void {
   }
 }
 
-function bindDrag(handle: HTMLElement | null, panel: HTMLElement): void {
+// ── Layer 2: Stacked Subagent Analytics Modal (Zero-Flash + Smooth Lerp) ─────
+function computeDeptTokenPool(d: DepartmentInfo) {
+  const parentTokens = d.usage?.totalTokens ?? 0;
+  const listedSubsTokens = d.subagents.reduce((sum, item) => sum + (item.usage?.totalTokens ?? 0), 0);
+  return {
+    parentTokens,
+    listedSubsTokens,
+    totalPool: parentTokens + listedSubsTokens,
+  };
+}
+
+interface SubShareEntry {
+  key: string;
+  label: string;
+  tokens: number;
+  color: string;
+  isMe: boolean;
+}
+
+function buildSubShareEntries(d: DepartmentInfo, s: SubagentInfo): { entries: SubShareEntry[]; totalPool: number } {
+  const dict = t();
+  const loc = deptLocalized(d);
+  const { parentTokens, totalPool } = computeDeptTokenPool(d);
+  if (totalPool <= 0) {
+    return { entries: [], totalPool: 0 };
+  }
+  const entries: SubShareEntry[] = [
+    {
+      key: `me:${s.id}`,
+      label: `${s.label || s.shortId} (${dict.thisSubTag})`,
+      tokens: s.usage?.totalTokens ?? 0,
+      color: 'var(--po-focus)',
+      isMe: true,
+    },
+  ];
+  if (d.usage || parentTokens > 0) {
+    entries.push({
+      key: '__parent__',
+      label: `${loc.name} (${dict.parentLeadTag})`,
+      tokens: parentTokens,
+      color: d.accent,
+      isMe: false,
+    });
+  }
+  const siblingsWithTok = d.subagents
+    .filter((x) => x.id !== s.id && x.usage && x.usage.totalTokens > 0)
+    .sort((a, b) => (b.usage?.totalTokens ?? 0) - (a.usage?.totalTokens ?? 0));
+
+  const topSiblings = siblingsWithTok.slice(0, 5);
+  for (const sib of topSiblings) {
+    entries.push({
+      key: `sib:${sib.id}`,
+      label: sib.label || sib.shortId,
+      tokens: sib.usage?.totalTokens ?? 0,
+      color: 'var(--po-line-hi)',
+      isMe: false,
+    });
+  }
+  if (siblingsWithTok.length > topSiblings.length) {
+    const rest = siblingsWithTok.slice(topSiblings.length);
+    const restSum = rest.reduce((acc, item) => acc + (item.usage?.totalTokens ?? 0), 0);
+    if (restSum > 0) {
+      entries.push({
+        key: '__others__',
+        label: `${dict.otherSiblings} (${rest.length})`,
+        tokens: restSum,
+        color: '#6b5785',
+        isMe: false,
+      });
+    }
+  }
+  return { entries, totalPool };
+}
+
+function mountSubSheetSkeleton(
+  panel: HTMLElement,
+  _snap: OfficeSnapshot,
+  d: DepartmentInfo,
+  s: SubagentInfo,
+  subIdx: number
+): void {
+  const dict = t();
+  const loc = deptLocalized(d);
+  const state = seatState(s.runState, s.updateTime);
+  const stKey = subStatusKeyFor(s);
+  const tagClass = stKey === 'THINKING' ? 'CANCELLING' : s.runState;
+  const charKey = CAST[(Math.max(0, subIdx) + 1) % CAST.length];
+  const charUrl = PIXEL_CHARS[charKey];
+  const hasUsage = Boolean(s.usage);
+
+  panel.style.setProperty('--accent', d.accent);
+  panel.innerHTML = `
+    <div class="sheet-grabber" id="sub-grab" aria-hidden="true"></div>
+    <div class="sh-head sub-head">
+      <button class="pbtn sub-back-btn" type="button" id="sub-back">${esc(dict.back)}</button>
+      <div class="sub-avatar-box" aria-hidden="true">
+        ${charUrl ? `<i class="sprite char" data-ss="avatar-char" data-anim="${ANIM_FOR_STATE[state]}" style="--sheet:url(${charUrl})"></i>` : ''}
+        <i class="sprite vfx-bubble icon ${state} sub-avatar-bubble" data-ss="avatar-bubble"></i>
+      </div>
+      <div class="sh-head-main">
+        <div class="sub-title-row">
+          <div class="sh-title" id="sub-title" data-ss="title">${esc(s.label)}</div>
+          <span class="sub-shortid" data-ss="short-id">${esc(s.shortId)}</span>
+        </div>
+        <div class="sub-dept-pill" style="--dept-c:${esc(d.accent)}">${esc(loc.name)} · ${esc(loc.sub)}</div>
+      </div>
+      <span id="sub-state" class="state-tag ${esc(tagClass)}">${esc(dict.status[stKey])}</span>
+      <div class="sh-actions">
+        <button class="pbtn pbtn-accent" type="button" id="sub-open-chat" data-open-chat="${esc(s.id)}">${esc(dict.openSubChat)}<span class="btn-ico" aria-hidden="true">↗</span></button>
+        <button class="pbtn sh-close" type="button" id="sub-close" aria-label="${esc(dict.close)}">${esc(dict.close)}</button>
+      </div>
+    </div>
+    <div id="sub-sheet-body" class="sheet-body">
+      <section class="sheet-section">
+        <h3>${esc(dict.subagentDetails)}</h3>
+        <dl class="kv">
+          <dt>${esc(dict.parentDept)}</dt><dd data-ss="parent"></dd>
+          <dt>${esc(dict.summary)}</dt><dd data-ss="summary"></dd>
+          <dt>${esc(dict.chat)}</dt><dd data-ss="chat"></dd>
+          <dt>${esc(dict.modelSteps)}</dt><dd data-ss="model-steps"></dd>
+          <dt>${esc(dict.updated)}</dt><dd data-ss="updated"></dd>
+        </dl>
+      </section>
+
+      <section class="sheet-section">
+        <h3>${esc(dict.telemetry)}</h3>
+        <div class="kpis">
+          <div class="kpi px-box">
+            <div class="l" data-ss="kpi-tok-lbl">${esc(dict.tokenUsage)}</div>
+            <div class="v" style="color:var(--po-focus)" data-ss="kpi-tok-val">—</div>
+            <div class="s" data-ss="kpi-tok-sub"></div>
+          </div>
+          <div class="kpi px-box">
+            <div class="l">${esc(dict.ioCacheLabel)}</div>
+            <div class="v v-split"><span data-ss="kpi-in" style="color:#38bdf8">—</span> / <span data-ss="kpi-out" style="color:#fbbf24">—</span></div>
+            <div class="s">${esc(dict.cacheTok)} <span data-ss="kpi-cache" style="color:#a78bfa">—</span></div>
+          </div>
+          <div class="kpi px-box">
+            <div class="l">${esc(dict.deptTokenShareKpi)}</div>
+            <div class="v" style="color:var(--accent)" data-ss="kpi-share-val">—</div>
+            <div class="s" data-ss="kpi-share-sub"></div>
+          </div>
+          <div class="kpi px-box">
+            <div class="l">${esc(dict.stepCountLabel)}</div>
+            <div class="v" data-ss="kpi-steps-val">—</div>
+            <div class="s" data-ss="kpi-steps-sub"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="sheet-section">
+        <h3>${esc(dict.charts)}</h3>
+        <div class="charts">
+          <div class="chart px-box">
+            <h4>${esc(dict.subTokenBreakdown)} <small data-ss="tok-sub"></small></h4>
+            ${
+              hasUsage
+                ? `<div class="bars">
+                    <div class="bar me">
+                      <span>${esc(dict.inputLabel)}</span>
+                      <span class="track"><span class="fill" data-sub-tok-bar="in" style="--c:#38bdf8;width:0%"></span></span>
+                      <span class="num" data-sub-tok-num="in">—</span>
+                    </div>
+                    <div class="bar me">
+                      <span>${esc(dict.outputLabel)}</span>
+                      <span class="track"><span class="fill" data-sub-tok-bar="out" style="--c:#fbbf24;width:0%"></span></span>
+                      <span class="num" data-sub-tok-num="out">—</span>
+                    </div>
+                    <div class="bar me">
+                      <span>${esc(dict.cacheReadLabel)}</span>
+                      <span class="track"><span class="fill" data-sub-tok-bar="cache" style="--c:#a78bfa;width:0%"></span></span>
+                      <span class="num" data-sub-tok-num="cache">—</span>
+                    </div>
+                  </div>`
+                : `<div class="chart-empty">${esc(dict.noTokenRecords)}</div>`
+            }
+          </div>
+          <div class="chart px-box">
+            <h4>${esc(dict.deptTokenShare)} <small data-ss="share-sub"></small></h4>
+            <div class="bars" data-ss="share-bars"></div>
+          </div>
+        </div>
+      </section>
+    </div>`;
+
+  const backBtn = panel.querySelector<HTMLButtonElement>('#sub-back');
+  if (backBtn) backBtn.onclick = closeSubSheet;
+  const closeBtn = panel.querySelector<HTMLButtonElement>('#sub-close');
+  if (closeBtn) closeBtn.onclick = closeSubSheet;
+  bindDrag(panel.querySelector<HTMLElement>('#sub-grab'), panel, closeSubSheet);
+
+  mountedSubDeptKey = d.key;
+  mountedSubId = s.id;
+  mountedSubLang = lang;
+  mountedSubHasUsage = hasUsage;
+  subShareBarKeysSig = '';
+}
+
+function patchSubSheetInPlace(
+  panel: HTMLElement,
+  _snap: OfficeSnapshot,
+  d: DepartmentInfo,
+  s: SubagentInfo,
+  _subIdx: number
+): void {
+  const dict = t();
+  const loc = deptLocalized(d);
+  const state = seatState(s.runState, s.updateTime);
+  const stKey = subStatusKeyFor(s);
+  const tagClass = stKey === 'THINKING' ? 'CANCELLING' : s.runState;
+  const q = (sel: string) => panel.querySelector<HTMLElement>(`[data-ss="${sel}"]`);
+  const setTxt = (sel: string, txt: string) => {
+    const el = q(sel);
+    if (el && el.textContent !== txt) el.textContent = txt;
+  };
+
+  // 1. Header avatar, title, status pill, Open Subagent Chat button
+  const charEl = q('avatar-char');
+  if (charEl && charEl.dataset.anim !== ANIM_FOR_STATE[state]) {
+    charEl.dataset.anim = ANIM_FOR_STATE[state];
+  }
+  const bubbleEl = q('avatar-bubble');
+  const nextBubbleCls = `sprite vfx-bubble icon ${state} sub-avatar-bubble`;
+  if (bubbleEl && bubbleEl.className !== nextBubbleCls) {
+    bubbleEl.className = nextBubbleCls;
+  }
+  setTxt('title', s.label);
+  setTxt('short-id', s.shortId);
+  const stTag = panel.querySelector('#sub-state');
+  if (stTag) {
+    stTag.className = `state-tag ${tagClass}`;
+    stTag.textContent = dict.status[stKey];
+  }
+  const openChatBtn = panel.querySelector<HTMLButtonElement>('#sub-open-chat');
+  if (openChatBtn) {
+    openChatBtn.dataset.openChat = s.id;
+    applyChatBtnState(openChatBtn, dict.openSubChat);
+  }
+
+  // 2. Details fields
+  const parentEl = q('parent');
+  if (parentEl) {
+    const parentHtml = `<span class="dept-dot"></span>${esc(loc.name)} · ${esc(loc.sub)} (${esc(loc.zone)})`;
+    if (parentEl.dataset.sig !== parentHtml) {
+      parentEl.innerHTML = parentHtml;
+      parentEl.dataset.sig = parentHtml;
+    }
+  }
+  setTxt('summary', s.summary || '—');
+
+  const conv = `conversation://${s.id}`;
+  const chatEl = q('chat');
+  if (chatEl) {
+    const chatHtml = `<span class="code">${esc(conv)}</span><button type="button" class="copy-btn" data-copy="${esc(conv)}">${esc(copyFeedback === conv ? dict.copied : dict.copy)}</button>`;
+    if (chatEl.dataset.sig !== chatHtml) {
+      chatEl.innerHTML = chatHtml;
+      chatEl.dataset.sig = chatHtml;
+    }
+  }
+
+  const u = s.usage;
+  const msEl = q('model-steps');
+  if (msEl) {
+    const msHtml = `${u?.model ? `<span class="code">${esc(u.model)}</span> ` : ''}${s.stepCount != null ? `<span class="code">${s.stepCount} ${esc(dict.stepsUnit)}</span>` : '—'}`;
+    if (msEl.dataset.sig !== msHtml) {
+      msEl.innerHTML = msHtml;
+      msEl.dataset.sig = msHtml;
+    }
+  }
+
+  const relUpd = relTime(s.updateTime);
+  const relSuffix = relUpd === dict.now || relUpd === '—' ? '' : (lang === 'en' ? ` ${dict.ago}` : dict.ago);
+  setTxt(
+    'updated',
+    s.updateTime ? `${new Date(s.updateTime).toLocaleString()} · ${relUpd}${relSuffix}` : '—'
+  );
+
+  // 3. Telemetry KPIs with smooth Lerp
+  const { totalPool } = computeDeptTokenPool(d);
+  if (u) {
+    setTxt('kpi-tok-lbl', `${dict.tokenUsage} (${u.turns} ${dict.turnsUnit})`);
+    const tokValEl = q('kpi-tok-val');
+    if (tokValEl) tokValEl.style.color = 'var(--po-focus)';
+    lerpNumber(tokValEl, `sub:${s.id}:tok`, u.totalTokens, (v) => fmtTokens(v));
+    setTxt('kpi-tok-sub', u.model ? u.model : `${u.turns} ${dict.turnsUnit}`);
+
+    lerpNumber(q('kpi-in'), `sub:${s.id}:in`, u.inputTokens, (v) => fmtTokens(v));
+    lerpNumber(q('kpi-out'), `sub:${s.id}:out`, u.outputTokens, (v) => fmtTokens(v));
+    lerpNumber(q('kpi-cache'), `sub:${s.id}:cache`, u.cacheReadTokens, (v) => fmtTokens(v));
+  } else {
+    setTxt('kpi-tok-lbl', dict.tokenUsage);
+    const tokValEl = q('kpi-tok-val');
+    if (tokValEl) {
+      tokValEl.style.color = 'var(--po-text-3)';
+      tokValEl.textContent = '—';
+    }
+    setTxt('kpi-tok-sub', dict.noTokenRecords);
+    setTxt('kpi-in', '—');
+    setTxt('kpi-out', '—');
+    setTxt('kpi-cache', '—');
+  }
+
+  const shareValEl = q('kpi-share-val');
+  if (u && totalPool > 0) {
+    const pct = (u.totalTokens / totalPool) * 100;
+    if (shareValEl) shareValEl.style.color = 'var(--accent)';
+    lerpNumber(
+      shareValEl,
+      `sub:${s.id}:share`,
+      pct,
+      (v) => (v > 0 && v < 0.1 ? '<0.1%' : v >= 10 ? `${Math.round(v)}%` : `${v.toFixed(1)}%`)
+    );
+    setTxt('kpi-share-sub', `${dict.ofDeptPool} (${fmtTokens(totalPool)} ${dict.tokShort})`);
+  } else {
+    if (shareValEl) {
+      shareValEl.style.color = 'var(--po-text-3)';
+      shareValEl.textContent = '—';
+    }
+    setTxt('kpi-share-sub', totalPool > 0 ? `${dict.poolShort} ${fmtTokens(totalPool)} ${dict.tokShort}` : dict.noTokenRecords);
+  }
+
+  const stepsValEl = q('kpi-steps-val');
+  if (s.stepCount != null) {
+    if (stepsValEl) stepsValEl.style.color = 'var(--po-text)';
+    lerpNumber(stepsValEl, `sub:${s.id}:steps`, s.stepCount);
+    setTxt('kpi-steps-sub', u ? `${u.turns} ${dict.turnsUnit} · ${dict.status[stKey]}` : dict.status[stKey]);
+  } else {
+    if (stepsValEl) {
+      stepsValEl.style.color = 'var(--po-text-3)';
+      stepsValEl.textContent = '—';
+    }
+    setTxt('kpi-steps-sub', dict.status[stKey]);
+  }
+
+  // 4. Chart 1: Subagent Token Breakdown (√-scale bars + Lerp)
+  if (u) {
+    setTxt('tok-sub', `${dict.sqrtScale} · ${u.turns} ${dict.turnsUnit}`);
+    const maxTok = Math.sqrt(Math.max(1, u.inputTokens, u.outputTokens, u.cacheReadTokens));
+    const setSubTokRow = (rk: string, val: number) => {
+      const bEl = panel.querySelector<HTMLElement>(`[data-sub-tok-bar="${rk}"]`);
+      const nEl = panel.querySelector<HTMLElement>(`[data-sub-tok-num="${rk}"]`);
+      if (bEl) bEl.style.width = `${((Math.sqrt(val) / maxTok) * 100).toFixed(1)}%`;
+      lerpNumber(nEl, `sub:${s.id}:bar:${rk}`, val, (v) => fmtTokens(v));
+    };
+    setSubTokRow('in', u.inputTokens);
+    setSubTokRow('out', u.outputTokens);
+    setSubTokRow('cache', u.cacheReadTokens);
+  } else {
+    setTxt('tok-sub', '—');
+  }
+
+  // 5. Chart 2: Department Token Share (real comparison bars, zero-flash diff)
+  const { entries, totalPool: poolSum } = buildSubShareEntries(d, s);
+  const shareBarsEl = q('share-bars');
+  if (entries.length === 0 || poolSum <= 0) {
+    setTxt('share-sub', '—');
+    if (shareBarsEl && subShareBarKeysSig !== '__empty__') {
+      shareBarsEl.innerHTML = `<div class="chart-empty">${esc(dict.noTokenRecords)}</div>`;
+      subShareBarKeysSig = '__empty__';
+    }
+    return;
+  }
+
+  setTxt('share-sub', `${dict.sqrtScale} · ${dict.poolShort} ${fmtTokens(poolSum)}`);
+  const nextKeysSig = JSON.stringify(entries.map((e) => [e.key, e.label, e.color, e.isMe]));
+  if (shareBarsEl && nextKeysSig !== subShareBarKeysSig) {
+    shareBarsEl.innerHTML = entries
+      .map(
+        (e) => `<div class="bar sub-bar ${e.isMe ? 'me' : ''}" data-share-row="${esc(e.key)}">
+          <span class="bar-lbl" title="${esc(e.label)}">${esc(e.label)}</span>
+          <span class="track"><span class="fill" data-share-bar="${esc(e.key)}" style="--c:${e.color};width:0%"></span></span>
+          <span class="num" data-share-num="${esc(e.key)}">—</span>
+        </div>`
+      )
+      .join('');
+    subShareBarKeysSig = nextKeysSig;
+    // Animate widths smoothly from 0% on initial row creation
+    const maxEntrySq = Math.sqrt(Math.max(1, ...entries.map((e) => e.tokens)));
+    requestAnimationFrame(() => {
+      for (const e of entries) {
+        const bEl = shareBarsEl.querySelector<HTMLElement>(`[data-share-bar="${CSS.escape(e.key)}"]`);
+        const nEl = shareBarsEl.querySelector<HTMLElement>(`[data-share-num="${CSS.escape(e.key)}"]`);
+        if (bEl) bEl.style.width = `${((Math.sqrt(e.tokens) / maxEntrySq) * 100).toFixed(1)}%`;
+        lerpNumber(nEl, `sub:${s.id}:sharebar:${e.key}`, e.tokens, (v) => fmtTokens(v));
+      }
+    });
+  } else if (shareBarsEl) {
+    const maxEntrySq = Math.sqrt(Math.max(1, ...entries.map((e) => e.tokens)));
+    for (const e of entries) {
+      const bEl = shareBarsEl.querySelector<HTMLElement>(`[data-share-bar="${CSS.escape(e.key)}"]`);
+      const nEl = shareBarsEl.querySelector<HTMLElement>(`[data-share-num="${CSS.escape(e.key)}"]`);
+      if (bEl) bEl.style.width = `${((Math.sqrt(e.tokens) / maxEntrySq) * 100).toFixed(1)}%`;
+      lerpNumber(nEl, `sub:${s.id}:sharebar:${e.key}`, e.tokens, (v) => fmtTokens(v));
+    }
+  }
+}
+
+function syncSubSheet(deptKey: string, subId: string, forceRemount: boolean): void {
+  if (!currentSnapshot) return;
+  const d = currentSnapshot.departments.find((x) => x.key === deptKey);
+  if (!d) return;
+  const subIdx = d.subagents.findIndex((x) => x.id === subId);
+  if (subIdx < 0) return;
+  const s = d.subagents[subIdx];
+  const panel = document.getElementById('sub-sheet-panel');
+  if (!panel) return;
+
+  const needsMount =
+    forceRemount ||
+    mountedSubDeptKey !== deptKey ||
+    mountedSubId !== subId ||
+    mountedSubLang !== lang ||
+    Boolean(s.usage) !== mountedSubHasUsage ||
+    !panel.querySelector('#sub-sheet-body');
+
+  if (needsMount) {
+    mountSubSheetSkeleton(panel, currentSnapshot, d, s, subIdx);
+    requestAnimationFrame(() => {
+      if (currentSnapshot && openDeptKey === deptKey && openSubId === subId) {
+        const latestDept = currentSnapshot.departments.find((x) => x.key === deptKey);
+        const latestIdx = latestDept ? latestDept.subagents.findIndex((x) => x.id === subId) : -1;
+        if (latestDept && latestIdx >= 0) {
+          patchSubSheetInPlace(panel, currentSnapshot, latestDept, latestDept.subagents[latestIdx], latestIdx);
+        }
+      }
+    });
+  } else {
+    patchSubSheetInPlace(panel, currentSnapshot, d, s, subIdx);
+  }
+}
+
+function openSubSheet(deptKey: string, subId: string, trigger?: HTMLElement | null): void {
+  if (!currentSnapshot) return;
+  const d = currentSnapshot.departments.find((x) => x.key === deptKey);
+  if (!d) return;
+  const s = d.subagents.find((x) => x.id === subId);
+  if (!s) return;
+
+  openSubId = s.id;
+  lastSubTriggerEl = trigger || null;
+  syncSubSheet(deptKey, s.id, true);
+
+  const subDlg = document.getElementById('sub-sheet') as HTMLDialogElement | null;
+  if (!subDlg) return;
+  subDlg.classList.remove('closing');
+  if (!subDlg.open) subDlg.showModal();
+  const backBtn = document.getElementById('sub-back');
+  if (backBtn) backBtn.focus({ preventScroll: true });
+}
+
+function closeSubSheet(): void {
+  const subDlg = document.getElementById('sub-sheet') as HTMLDialogElement | null;
+  if (!subDlg || !subDlg.open) return;
+  openSubId = null;
+  mountedSubDeptKey = null;
+  mountedSubId = null;
+  const finish = () => {
+    subDlg.close();
+    subDlg.classList.remove('closing');
+    if (lastSubTriggerEl && lastSubTriggerEl.isConnected) {
+      lastSubTriggerEl.focus({ preventScroll: true });
+    } else {
+      const shClose = document.getElementById('sh-close');
+      if (shClose) shClose.focus({ preventScroll: true });
+    }
+  };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    finish();
+    return;
+  }
+  subDlg.classList.add('closing');
+  const panel = subDlg.querySelector('.sub-sheet-panel');
+  if (panel) {
+    panel.addEventListener('animationend', finish, { once: true });
+  } else {
+    finish();
+  }
+}
+
+function bindDrag(handle: HTMLElement | null, panel: HTMLElement, onClose: () => void = closeSheet): void {
   if (!handle) return;
   let y0: number | null = null;
   handle.onpointerdown = (e) => {
@@ -1314,7 +1963,7 @@ function bindDrag(handle: HTMLElement | null, panel: HTMLElement): void {
     y0 = null;
     panel.style.transition = 'transform 200ms cubic-bezier(.16,1,.3,1)';
     panel.style.transform = '';
-    if (dy > 90) closeSheet();
+    if (dy > 90) onClose();
   };
 }
 
@@ -1327,6 +1976,18 @@ if (sheetDialog) {
   });
   sheetDialog.addEventListener('click', (e) => {
     if ((e.target as HTMLElement).id === 'sheet') closeSheet();
+  });
+}
+
+const subSheetDialog = document.getElementById('sub-sheet') as HTMLDialogElement | null;
+if (subSheetDialog) {
+  subSheetDialog.addEventListener('cancel', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    closeSubSheet();
+  });
+  subSheetDialog.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).id === 'sub-sheet') closeSubSheet();
   });
 }
 
@@ -1401,6 +2062,18 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
+  const openChatBtn = target.closest<HTMLElement>('[data-open-chat]');
+  if (openChatBtn && openChatBtn.dataset.openChat) {
+    void openConversationChat(openChatBtn.dataset.openChat, openChatBtn);
+    return;
+  }
+
+  const openSubBtn = target.closest<HTMLElement>('[data-open-sub]');
+  if (openSubBtn && openSubBtn.dataset.openSub && openDeptKey) {
+    openSubSheet(openDeptKey, openSubBtn.dataset.openSub, openSubBtn);
+    return;
+  }
+
   const themeBtn = target.closest<HTMLElement>('[data-theme]');
   if (themeBtn && themeBtn.dataset.key && themeBtn.dataset.theme) {
     const key = themeBtn.dataset.key;
@@ -1429,58 +2102,153 @@ document.addEventListener('click', async (e) => {
   const copyBtn = target.closest<HTMLElement>('[data-copy]');
   if (copyBtn && copyBtn.dataset.copy) {
     const text = copyBtn.dataset.copy;
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
       copyFeedback = text;
       if (openDeptKey) syncSheet(openDeptKey, false);
+      if (openDeptKey && openSubId) syncSubSheet(openDeptKey, openSubId, false);
       window.setTimeout(() => {
         copyFeedback = '';
         if (openDeptKey) syncSheet(openDeptKey, false);
+        if (openDeptKey && openSubId) syncSubSheet(openDeptKey, openSubId, false);
       }, 1500);
-    } catch {
-      // Clipboard may be restricted in sandboxed iframe.
     }
   }
 });
 
-// ── Zero-Token Self-Healing Live Polling via App-Only MCP Tool ───────────────
+// ── Bulletproof 3-Tier Zero-Token Live Polling ───────────────────────────────
+function isValidSnapshot(v: unknown): v is OfficeSnapshot {
+  return Boolean(v && typeof v === 'object' && Array.isArray((v as OfficeSnapshot).departments));
+}
+
+function extractSnapshotFromToolResult(res: unknown): OfficeSnapshot | null {
+  if (!res || typeof res !== 'object') return null;
+  const obj = res as Record<string, unknown>;
+  if (isValidSnapshot(obj.structuredContent)) return obj.structuredContent;
+  if (isValidSnapshot(obj.structured_content)) return obj.structured_content;
+
+  const content = obj.content;
+  if (Array.isArray(content)) {
+    for (const item of content) {
+      if (!item || typeof item !== 'object') continue;
+      const text = (item as Record<string, unknown>).text;
+      if (typeof text !== 'string') continue;
+      const trimmed = text.trim();
+      if (!trimmed.startsWith('{')) continue;
+      try {
+        const parsed: unknown = JSON.parse(trimmed);
+        if (isValidSnapshot(parsed)) return parsed;
+      } catch {
+        // Ignore non-JSON text blocks.
+      }
+    }
+  }
+  return null;
+}
+
+function extractToolErrorText(res: unknown, fallback: string): string {
+  if (!res || typeof res !== 'object') return fallback;
+  const content = (res as Record<string, unknown>).content;
+  if (Array.isArray(content)) {
+    const joined = content
+      .map((c) => (c && typeof c === 'object' && typeof (c as Record<string, unknown>).text === 'string' ? (c as { text: string }).text : ''))
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+    if (joined) return joined;
+  }
+  return fallback;
+}
+
+async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timerId: number | null = null;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timerId = window.setTimeout(() => reject(new Error(`${label} timed out (${ms / 1000}s)`)), ms);
+  });
+  try {
+    return await Promise.race([promise, timeoutPromise]);
+  } finally {
+    if (timerId !== null) window.clearTimeout(timerId);
+  }
+}
+
+async function tryRefreshTransport(transport: RefreshTransport): Promise<OfficeSnapshot> {
+  if (transport === 'tool_refresh') {
+    const res = await withTimeout(
+      app.callServerTool({ name: 'refresh_office_state', arguments: {} }),
+      REFRESH_TIMEOUT_MS,
+      'refresh_office_state'
+    );
+    if (res?.isError) {
+      throw new Error(extractToolErrorText(res, 'refresh_office_state returned isError'));
+    }
+    const snap = extractSnapshotFromToolResult(res);
+    if (!snap) throw new Error('refresh_office_state returned empty snapshot');
+    return snap;
+  }
+
+  if (transport === 'resource_state') {
+    const res = await withTimeout(
+      app.readServerResource({ uri: 'ui://cyber-pantheon-office/state.json' }),
+      REFRESH_TIMEOUT_MS,
+      'readServerResource'
+    );
+    const contents = res?.contents;
+    if (Array.isArray(contents)) {
+      for (const item of contents) {
+        if (item && 'text' in item && typeof item.text === 'string') {
+          const trimmed = item.text.trim();
+          if (trimmed.startsWith('{')) {
+            const parsed: unknown = JSON.parse(trimmed);
+            if (isValidSnapshot(parsed)) return parsed;
+          }
+        }
+      }
+    }
+    throw new Error('state.json resource returned invalid snapshot');
+  }
+
+  // Tier 3: open_office tool fallback
+  const res = await withTimeout(
+    app.callServerTool({ name: 'open_office', arguments: {} }),
+    REFRESH_TIMEOUT_MS,
+    'open_office'
+  );
+  if (res?.isError) {
+    throw new Error(extractToolErrorText(res, 'open_office returned isError'));
+  }
+  const snap = extractSnapshotFromToolResult(res);
+  if (!snap) throw new Error('open_office returned empty snapshot');
+  return snap;
+}
+
 async function callRefreshWithTimeout(): Promise<OfficeSnapshot> {
   const w = window as unknown as {
     __MOCK_REFRESH__?: () => Promise<OfficeSnapshot>;
   };
-  let timerId: number | null = null;
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timerId = window.setTimeout(() => reject(new Error('Refresh request timed out')), REFRESH_TIMEOUT_MS);
-  });
-
-  try {
-    if (w.__MOCK_REFRESH__) {
-      return await Promise.race([w.__MOCK_REFRESH__(), timeoutPromise]);
-    }
-    const res = await Promise.race([
-      app.callServerTool(
-        { name: 'refresh_office_state', arguments: {} },
-        { timeout: REFRESH_TIMEOUT_MS }
-      ),
-      timeoutPromise,
-    ]);
-    if (res?.isError) {
-      const msg =
-        res.content
-          ?.map((c) => ('text' in c && typeof c.text === 'string' ? c.text : ''))
-          .filter(Boolean)
-          .join(' ') || 'refresh_office_state returned isError';
-      throw new Error(msg);
-    }
-    const nextSnap = (res?.structuredContent ??
-      (res as unknown as Record<string, unknown>)?.structured_content) as OfficeSnapshot | undefined;
-    if (!nextSnap) {
-      throw new Error('Empty telemetry snapshot from refresh_office_state');
-    }
-    return nextSnap;
-  } finally {
-    if (timerId !== null) window.clearTimeout(timerId);
+  if (w.__MOCK_REFRESH__) {
+    return await withTimeout(w.__MOCK_REFRESH__(), REFRESH_TIMEOUT_MS, 'mock_refresh');
   }
+
+  const order: RefreshTransport[] = activeRefreshTransport
+    ? [activeRefreshTransport, ...ALL_REFRESH_TRANSPORTS.filter((tr) => tr !== activeRefreshTransport)]
+    : ALL_REFRESH_TRANSPORTS;
+
+  const errors: string[] = [];
+  for (const transport of order) {
+    try {
+      const snap = await tryRefreshTransport(transport);
+      activeRefreshTransport = transport;
+      return snap;
+    } catch (err) {
+      if (activeRefreshTransport === transport) {
+        activeRefreshTransport = null;
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      errors.push(`${transport}: ${msg}`);
+    }
+  }
+  throw new Error(errors.join(' | ') || 'All refresh transports failed');
 }
 
 function scheduleNextPoll(): void {
@@ -1509,7 +2277,7 @@ function scheduleNextPoll(): void {
 async function triggerRefresh(_reason = 'poll'): Promise<void> {
   const now = Date.now();
   // Guard against concurrent polls while auto-recovering if an older call ever hung past timeout
-  if (isRefreshing && now - inFlightStartedAt < REFRESH_TIMEOUT_MS + 1_500) {
+  if (isRefreshing && now - inFlightStartedAt < MAX_INFLIGHT_MS) {
     return;
   }
   const mySeq = ++refreshSeq;
@@ -1557,7 +2325,7 @@ function scheduleAutoRefresh(): void {
   watchdogTimer = window.setInterval(() => {
     if (autoRefreshSec <= 0 || document.hidden || !canPollLive()) return;
     const now = Date.now();
-    if (isRefreshing && now - inFlightStartedAt >= REFRESH_TIMEOUT_MS + 1_500) {
+    if (isRefreshing && now - inFlightStartedAt >= MAX_INFLIGHT_MS) {
       isRefreshing = false;
       void triggerRefresh('watchdog-timeout');
       return;
@@ -1584,8 +2352,7 @@ app.ontoolinput = () => {
 };
 
 app.ontoolresult = (result) => {
-  const snap = (result?.structuredContent ??
-    (result as unknown as Record<string, unknown>)?.structured_content) as OfficeSnapshot | undefined;
+  const snap = extractSnapshotFromToolResult(result);
   if (snap) {
     currentSnapshot = snap;
     consecutivePollErrors = 0;
@@ -1628,6 +2395,38 @@ async function bootstrap(): Promise<void> {
     }
     if (q.get('open')) {
       openSheet(q.get('open')!);
+    }
+    const openSubParam = q.get('openSub');
+    if (openSubParam && currentSnapshot) {
+      let targetDept: DepartmentInfo | undefined = openDeptKey
+        ? currentSnapshot.departments.find((d) => d.key === openDeptKey)
+        : undefined;
+      let targetSub: SubagentInfo | undefined;
+      const matchSub = (d: DepartmentInfo) =>
+        openSubParam === 'first' || openSubParam === '0'
+          ? d.subagents[0]
+          : d.subagents.find(
+              (s) => s.id === openSubParam || s.shortId === openSubParam || s.id.startsWith(openSubParam)
+            );
+      if (targetDept) {
+        targetSub = matchSub(targetDept);
+      }
+      if (!targetSub) {
+        for (const d of currentSnapshot.departments) {
+          const hit = matchSub(d);
+          if (hit) {
+            targetDept = d;
+            targetSub = hit;
+            break;
+          }
+        }
+      }
+      if (targetDept && targetSub) {
+        if (openDeptKey !== targetDept.key) {
+          openSheet(targetDept.key);
+        }
+        openSubSheet(targetDept.key, targetSub.id);
+      }
     }
     if (w.__MOCK_REFRESH__) {
       scheduleAutoRefresh();

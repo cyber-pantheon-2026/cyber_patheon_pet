@@ -42,13 +42,21 @@ def _read_plugin_version() -> str:
                 return ver
         except (OSError, json.JSONDecodeError):
             continue
-    return "2.2.1"
+    return "2.3.0"
 
 
 PLUGIN_VERSION = _read_plugin_version()
 
 # In-memory cache: str(path) -> (mtime_ns, size, parsed_usage_or_none)
 _USAGE_CACHE: dict[str, tuple[int, int, dict[str, Any] | None]] = {}
+
+# In-memory cache: conversation_id -> (t_mtime_ns, t_size, tf_mtime_ns, steps_mtime_ns, is_terminal_turn_end)
+_PROBE_CACHE: dict[
+    str, tuple[int | None, int | None, int | None, int | None, bool]
+] = {}
+
+# In-memory cache: (str(members_path), mtime_ns, size) -> frozenset of parked conversation_ids
+_SWARM_PARKED_CACHE: dict[tuple[str, int, int], frozenset[str]] = {}
 
 # Canonical Cyber Pantheon departments in floorplan order.
 CANONICAL_DEPARTMENTS: list[dict[str, str]] = [
@@ -355,6 +363,43 @@ def _read_last_transcript_entry(transcript_path: Path) -> dict[str, Any] | None:
     return None
 
 
+def _load_parked_swarm_members(members_path: Path) -> frozenset[str]:
+    """Read and cache parked/killed conversation IDs from swarm members.json by (path, mtime_ns, size)."""
+    try:
+        st = members_path.stat()
+    except OSError:
+        return frozenset()
+    mp_str = str(members_path)
+    cache_key = (mp_str, st.st_mtime_ns, st.st_size)
+    cached = _SWARM_PARKED_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    try:
+        data = json.loads(members_path.read_text(encoding="utf-8", errors="ignore"))
+    except (OSError, json.JSONDecodeError):
+        return frozenset()
+    parked: set[str] = set()
+    members = data.get("members")
+    if isinstance(members, dict):
+        for m in members.values():
+            if not isinstance(m, dict):
+                continue
+            cid = m.get("conversation_id")
+            if not cid:
+                continue
+            if m.get("killed"):
+                parked.add(str(cid))
+            else:
+                wake_mode = str(m.get("wake_mode") or "").lower()
+                if wake_mode in ("mentions", "anything", "waiting", "idle"):
+                    parked.add(str(cid))
+    result = frozenset(parked)
+    for old_key in [k for k in _SWARM_PARKED_CACHE if k[0] == mp_str]:
+        del _SWARM_PARKED_CACHE[old_key]
+    _SWARM_PARKED_CACHE[cache_key] = result
+    return result
+
+
 def _is_swarm_member_parked(
     conversation_id: str,
     brain_dir: Path,
@@ -366,24 +411,8 @@ def _is_swarm_member_parked(
         candidate_dirs.append(brain_dir / parent_conversation_id)
     for d in candidate_dirs:
         mp = d / ".system_generated" / "swarm" / "members.json"
-        if not mp.is_file():
-            continue
-        try:
-            data = json.loads(mp.read_text(encoding="utf-8", errors="ignore"))
-        except (OSError, json.JSONDecodeError):
-            continue
-        members = data.get("members")
-        if not isinstance(members, dict):
-            continue
-        for m in members.values():
-            if not isinstance(m, dict):
-                continue
-            if m.get("conversation_id") == conversation_id:
-                if m.get("killed"):
-                    return True
-                wake_mode = str(m.get("wake_mode") or "").lower()
-                if wake_mode in ("mentions", "anything", "waiting", "idle"):
-                    return True
+        if conversation_id in _load_parked_swarm_members(mp):
+            return True
     return False
 
 
@@ -408,6 +437,9 @@ def _probe_transcript_activity(
 ) -> tuple[bool, bool, datetime | None, datetime | None, float | None]:
     """Inspect transcript.jsonl tail & mtimes to distinguish live turns from finished turns.
 
+    Uses _PROBE_CACHE keyed by conversation_id -> (t_mtime_ns, t_size, tf_mtime_ns,
+    steps_mtime_ns, is_terminal_turn_end) so warm refreshes skip file reads when unchanged.
+
     Returns:
         (is_actively_streaming, is_terminal_turn_end, latest_dt, transcript_dt, age_s)
     """
@@ -419,25 +451,40 @@ def _probe_transcript_activity(
     transcript_full_path = sysgen / "logs" / "transcript_full.jsonl"
     steps_dir = sysgen / "steps"
 
+    t_mtime_ns: int | None = None
+    t_size: int | None = None
     transcript_mtime: float | None = None
+    tf_mtime_ns: int | None = None
+    steps_mtime_ns: int | None = None
     steps_mtime: float | None = None
     latest_mtime: float | None = None
 
-    for p, tag in (
-        (transcript_path, "t"),
-        (transcript_full_path, "tf"),
-        (steps_dir, "s"),
-    ):
-        try:
-            mt = p.stat().st_mtime
-        except OSError:
-            continue
-        if tag == "t":
-            transcript_mtime = mt
-        elif tag == "s":
-            steps_mtime = mt
+    try:
+        st = transcript_path.stat()
+        t_mtime_ns = st.st_mtime_ns
+        t_size = st.st_size
+        transcript_mtime = st.st_mtime
+        latest_mtime = transcript_mtime
+    except OSError:
+        pass
+
+    try:
+        st = transcript_full_path.stat()
+        tf_mtime_ns = st.st_mtime_ns
+        mt = st.st_mtime
         if latest_mtime is None or mt > latest_mtime:
             latest_mtime = mt
+    except OSError:
+        pass
+
+    try:
+        st = steps_dir.stat()
+        steps_mtime_ns = st.st_mtime_ns
+        steps_mtime = st.st_mtime
+        if latest_mtime is None or steps_mtime > latest_mtime:
+            latest_mtime = steps_mtime
+    except OSError:
+        pass
 
     if latest_mtime is None:
         return False, False, None, None, None
@@ -450,23 +497,40 @@ def _probe_transcript_activity(
     )
     age_s = (now - latest_dt).total_seconds()
 
-    is_terminal_turn_end = False
-    if transcript_mtime is not None:
-        last_entry = _read_last_transcript_entry(transcript_path)
-        if isinstance(last_entry, dict):
-            entry_type = str(last_entry.get("type") or "").upper()
-            entry_status = str(last_entry.get("status") or "").upper()
-            has_tool_calls = bool(last_entry.get("tool_calls"))
-            steps_started_after = (
-                steps_mtime is not None and steps_mtime > transcript_mtime + 1.0
-            )
-            if (
-                entry_type == "PLANNER_RESPONSE"
-                and entry_status == "DONE"
-                and not has_tool_calls
-                and not steps_started_after
-            ):
-                is_terminal_turn_end = True
+    cached = _PROBE_CACHE.get(conversation_id)
+    if (
+        cached is not None
+        and cached[0] == t_mtime_ns
+        and cached[1] == t_size
+        and cached[2] == tf_mtime_ns
+        and cached[3] == steps_mtime_ns
+    ):
+        is_terminal_turn_end = cached[4]
+    else:
+        is_terminal_turn_end = False
+        if transcript_mtime is not None:
+            last_entry = _read_last_transcript_entry(transcript_path)
+            if isinstance(last_entry, dict):
+                entry_type = str(last_entry.get("type") or "").upper()
+                entry_status = str(last_entry.get("status") or "").upper()
+                has_tool_calls = bool(last_entry.get("tool_calls"))
+                steps_started_after = (
+                    steps_mtime is not None and steps_mtime > transcript_mtime + 1.0
+                )
+                if (
+                    entry_type == "PLANNER_RESPONSE"
+                    and entry_status == "DONE"
+                    and not has_tool_calls
+                    and not steps_started_after
+                ):
+                    is_terminal_turn_end = True
+        _PROBE_CACHE[conversation_id] = (
+            t_mtime_ns,
+            t_size,
+            tf_mtime_ns,
+            steps_mtime_ns,
+            is_terminal_turn_end,
+        )
 
     is_within_window = age_s <= window_s
     is_actively_streaming = is_within_window and not is_terminal_turn_end
@@ -777,10 +841,14 @@ def _assemble_snapshot(
                     "runState": ch_run,
                     "updateTime": ch_upd,
                     "stepCount": ch.get("stepCount"),
+                    "summary": (ch_state.get("summary") or "").strip()[:240],
                 }
             )
 
         subagent_list.sort(key=lambda x: x.get("updateTime") or "", reverse=True)
+        top_subagents = subagent_list[:12]
+        for sub in top_subagents:
+            sub["usage"] = read_transcript_usage(sub["id"], brain_dir=brain_dir)
 
         total_active_subagents += active_cnt
         total_subagents += len(children)
@@ -799,7 +867,7 @@ def _assemble_snapshot(
                     "updateTime": update_time,
                 }
             )
-        for sub in subagent_list[:4]:
+        for sub in top_subagents[:4]:
             if sub.get("updateTime"):
                 timeline_events.append(
                     {
@@ -831,7 +899,7 @@ def _assemble_snapshot(
             "activeSubagents": active_cnt,
             "totalSubagents": len(children),
             "recent24hSubagents": recent_24h_cnt,
-            "subagents": subagent_list[:12],
+            "subagents": top_subagents,
         }
 
     for meta in CANONICAL_DEPARTMENTS:

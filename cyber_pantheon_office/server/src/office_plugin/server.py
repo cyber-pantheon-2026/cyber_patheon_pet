@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from mcp.types import CallToolResult, TextContent
 from office_plugin.collector import collect_office_snapshot
 
 APP_URI = "ui://cyber-pantheon-office/app.html"
+STATE_URI = "ui://cyber-pantheon-office/state.json"
 
 PANE_META: dict[str, Any] = {
     "ui": {"resourceUri": APP_URI},
@@ -87,6 +89,16 @@ def office_app_html() -> str:
     return _resolve_app_html_path().read_text(encoding="utf-8")
 
 
+@mcp.resource(
+    STATE_URI,
+    name="Cyber Pantheon Office Live State",
+    description="Zero-token JSON snapshot fallback for Cyber Pantheon Office live telemetry.",
+    mime_type="application/json",
+)
+def office_state_json() -> str:
+    return json.dumps(collect_office_snapshot(), separators=(",", ":"))
+
+
 @mcp.tool(
     name="open_office",
     title="Cyber Pantheon Office",
@@ -114,7 +126,12 @@ def open_office(project_id: str | None = None) -> CallToolResult:
 def refresh_office_state(project_id: str | None = None) -> CallToolResult:
     snapshot = collect_office_snapshot(project_id=project_id)
     return CallToolResult(
-        content=[TextContent(type="text", text=_format_summary_text(snapshot))],
+        content=[
+            TextContent(
+                type="text",
+                text=json.dumps(snapshot, separators=(",", ":")),
+            )
+        ],
         structured_content=snapshot,
     )
 
